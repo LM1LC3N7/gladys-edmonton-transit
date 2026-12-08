@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-08
+
 ### Changed
 
 - Cover: the official logo of City of Edmonton (with its trademark notice)
@@ -50,7 +52,8 @@ the notes of the version's GitHub Release.
 - Stop search by name or number, in the stop list shipped with the image.
 - Dashboard widgets, scene triggers and scene actions (Gladys 5.1.0+).
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-edmonton-transit/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/LM1LC3N7/gladys-edmonton-transit/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/LM1LC3N7/gladys-edmonton-transit/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/LM1LC3N7/gladys-edmonton-transit/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/LM1LC3N7/gladys-edmonton-transit/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/LM1LC3N7/gladys-edmonton-transit/compare/v0.1.0...v0.1.1

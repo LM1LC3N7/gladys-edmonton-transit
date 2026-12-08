@@ -139,3 +139,5 @@ ligne.
 - Horaires du SLR et directions : [Transitous](https://transitous.org/sources/),
   un service communautaire gratuit, à partir des données d'ETS.
 - Code de l'intégration : licence Apache 2.0.
+
+City of Edmonton et son logo sont des marques de la Ville d'Edmonton (City of Edmonton). Cette intégration est non officielle, sans lien avec la Ville d'Edmonton (City of Edmonton) ni approuvée par la Ville d'Edmonton (City of Edmonton).

@@ -135,3 +135,5 @@ about a single station, do not change the status of a line.
 - LRT timetable and directions: [Transitous](https://transitous.org/sources/),
   a free community service, from the ETS data.
 - Integration code: Apache 2.0 licence.
+
+City of Edmonton and its logo are trademarks of the City of Edmonton. This integration is unofficial and is not affiliated with, endorsed or sponsored by the City of Edmonton.

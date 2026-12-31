@@ -44,16 +44,46 @@ librement dans Gladys.
 Le widget **État des lignes ETS** s'ajoute de la même façon.
 
 Les passages suivis en temps réel sont en vert. Les horaires prévus portent un
-**~** et sont en gris : « ~12 min » signifie « prévu dans 12 minutes ».
+**~** et sont en gris : « ~12 min » signifie « prévu dans 12 minutes ». Quand il
+manque quelque chose à la liste, la carte le dit sous les passages.
 
 ## D'où viennent les passages
 
 - **Autobus** : les prédictions en temps réel d'ETS, lues chaque minute pour
   tous vos arrêts d'un coup.
 - **SLR** (lignes Capital, Metro et Valley) : ETS ne publie aucune prédiction
-  pour elles. Leurs quais affichent les **horaires prévus**, via Transitous,
-  un service communautaire gratuit, lus toutes les 2 minutes. Un quai du SLR
+  pour elles. Leurs quais affichent les **horaires prévus**. Un quai du SLR
   est un arrêt à part entière, un par sens (« Churchill Station » en a deux).
+- **Bus pas encore annoncés** : ETS n'annonce un bus que peu avant son départ. Les
+  suivants viennent des **horaires** de l'arrêt (en gris, avec un **~**). Un bus
+  n'apparaît qu'une fois : dès qu'il est suivi, sa prévision remplace l'heure
+  prévue. Un bus en retard à son premier arrêt quitte la liste 30 secondes après son
+  heure prévue, et revient quand ETS le suit. Une course annulée, un arrêt qu'un bus
+  saute (un détour), un bus déjà passé en avance et un bus qui finit sa course à
+  votre arrêt ne sont pas affichés.
+- **Les horaires, les directions et les descriptions des arrêts** viennent de
+  Transitous, un service communautaire gratuit. Chacun de vos arrêts l'interroge
+  une fois par demi-heure (48 requêtes par jour) ; un arrêt filtré sur une ligne
+  dans un grand terminus, jusqu'à trois fois de plus, pour trouver une ligne rare.
+  Les arrêts suggérés et ceux que vous cherchez le sont environ une fois par jour.
+  Un redémarrage de l'intégration le réinterroge.
+- **Si les horaires ne répondent pas**, ou ne couvrent pas ce jour, les bus suivis
+  restent affichés, avec « (liste incomplète) » dans le résumé. Si aucun bus suivi
+  n'arrive non plus, l'arrêt dit que les passages sont inconnus, jamais « aucun
+  passage » à tort. Les horaires sont redemandés quelques minutes plus tard, puis de
+  moins en moins souvent tant que la panne dure (toutes les 6 heures au plus long).
+  Un arrêt refusé alors que les autres ont leur réponse est redemandé après
+  5 minutes, puis 10, 20 et 30.
+
+### Si ETS ne répond plus
+
+Une lecture manquée ne change rien aux appareils. Après 3 lectures manquées de suite
+(ou 5 minutes), ils affichent 999 et une ligne vide (arrêts), `Inconnu` (lignes du
+SLR), jamais les derniers passages connus ; la ligne d'état et les widgets disent
+pourquoi. Un flux dont la date a plus de 10 minutes compte comme une lecture
+manquée. Un flux qu'ETS ne sert plus (HTTP 404 ou 410) ou refuse (401, 403) est
+signalé comme tel, et relu après 5 minutes, 10, 30, puis une fois par heure, jusqu'à
+son retour.
 
 ## Suivre d'autres arrêts (travail, école…)
 
@@ -87,11 +117,14 @@ filtre de ligne après `@` et un nom après `:`.
 
 **Arrêt :**
 
-- **Prochain passage**, **Passage 2**… : les minutes d'attente. 999 signifie
-  qu'aucun passage n'est prévu.
+- **Prochain passage**, **Passage 2**… : les minutes d'attente, pour un bus suivi
+  ou, à défaut, prévu. 999 veut dire aucun passage dans les 16 prochaines heures,
+  ni en direct ni à l'horaire, ou pas de données pour l'instant (le résumé dit
+  lequel des deux).
 - **Ligne du prochain passage**… : la ligne (« 9 », « 523 », « Capital » pour
   le SLR).
-- **Prochains passages** : un résumé, par exemple `523 3 min · 411 11 min`.
+- **Prochains passages** : un résumé, par exemple `523 3 min · 411 ~25 min`
+  (« ~ » : prévu, non suivi).
 
 **SLR :** pour chaque ligne (Capital, Metro, Valley), un **état** (`Normal`,
 `Perturbé`, `Avis` ou `Inconnu`) et le **message** de l'alerte d'ETS. Une
@@ -104,8 +137,31 @@ ligne.
 
 **Déclencheurs :**
 
-- **Passage imminent** : un passage passe sous 1, 2, 3, 5, 10 ou 15 minutes.
-  Exemple : « quand le 523 est à 5 minutes, allumer la lumière de l'entrée ».
+- **Passage imminent** : un bus **suivi en direct** descend sous 1, 2, 3, 5, 10 ou
+  15 minutes. Exemple : « quand le 523 est à 5 minutes, allumer l'entrée ». Vos
+  scènes existantes continuent de fonctionner, sans rien changer.
+- **Passage imminent (au choix)** : le même, avec un choix de plus, **Passages
+  pris en compte**. « Suivis en direct seulement », le réglage de départ, est le
+  déclencheur ci-dessus. « Aussi les passages prévus, non suivis » compte aussi les
+  heures marquées **~** : la scène peut alors partir pour un bus qui passera bien
+  plus tard, ou déjà passé en avance.
+- **SLR** : ses quais n'ont que des horaires. **Passage imminent** y part à l'heure
+  prévue, comme avant ; l'autre déclencheur demande « Aussi les passages prévus, non
+  suivis ».
+- Pour les deux :
+  - À chaque passage, un bus ne lance qu'une fois la scène pour un même nombre de
+    minutes, même si son heure oscille, ou s'il est d'abord prévu puis suivi (redémarrer
+    l'intégration l'oublie). Si Gladys refuse l'événement, il est renvoyé une seule
+    fois, à la lecture suivante, s'il est encore vrai.
+  - Un bus déjà sous ce nombre de minutes quand il arrive dans la liste ne lance
+    pas la scène, ni un bus déjà parti.
+  - Quand ETS cesse de suivre un bus en approche, son heure prévue compte de
+    nouveau pour « Aussi les passages prévus, non suivis », si le bus en était à
+    2 minutes au plus.
+  - **Ligne** : écrivez-la exactement comme sur le tableau, majuscules comprises
+    (`523`, `900X`, `Capital`). « 900x » ne lance jamais la scène.
+  - La scène reçoit l'arrêt, la ligne, les minutes, **Suivi en direct** (oui/non) et
+    **Suivi ou prévu** (en toutes lettres).
 - **État d'une ligne modifié** : une ligne est perturbée, revient à la
   normale, ou reçoit un avis. Exemple : « si la ligne Capital est perturbée,
   m'envoyer un message ».
@@ -113,20 +169,29 @@ ligne.
 **Actions :**
 
 - **Lire les prochains passages** : par exemple un message chaque matin
-  « Votre 523 passe dans {{minutes}} minutes ».
+  « Votre 523 passe dans {{minutes}} minutes ({{timing}}) ». Elle donne le premier
+  passage même quand il est seulement prévu : **Suivi en direct** et **Suivi ou
+  prévu** le disent, **Suivant suivi en direct** le dit pour le suivant. L'action
+  échoue, plutôt que de répondre « 0 passage », quand la ligne demandée peut manquer
+  à la liste.
 - **Lire l'état d'une ligne** : renvoie l'état, le message d'ETS et `normal`
   (vrai ou faux).
 
 ## En cas de problème
 
-| Message ou symptôme                                    | Que faire                                                                                             |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| « renseignez l'adresse de votre maison »               | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez de nouveau la configuration. |
-| « Gladys n'a pas partagé la position de votre maison » | Réinstallez l'intégration et acceptez l'accès à la position, ou tapez des numéros d'arrêts.           |
-| Rien dans l'onglet Découverte                          | Lisez le message de la page de configuration : il dit ce qui manque.                                  |
-| « L'arrêt … n'est pas dans la liste des arrêts ETS »   | Vérifiez le numéro sur le panneau. Un arrêt tout neuf arrive avec la prochaine version.               |
-| Un arrêt reste à 999                                   | Aucun passage prévu (la nuit), ou un filtre de ligne qui ne correspond à aucune ligne de l'arrêt.     |
-| Un quai du SLR affiche des temps « ~ »                 | Normal : ETS ne publie pas de temps réel pour le SLR, les horaires prévus sont affichés.              |
+| Message ou symptôme                                                          | Que faire                                                                                                                                                                                                                |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| « renseignez l'adresse de votre maison »                                     | _Paramètres → Maisons_ : placez la maison sur la carte, puis enregistrez de nouveau la configuration.                                                                                                                    |
+| « Gladys n'a pas partagé la position de votre maison »                       | Réinstallez l'intégration et acceptez l'accès à la position, ou tapez des numéros d'arrêts.                                                                                                                              |
+| Rien dans l'onglet Découverte                                                | Lisez le message de la page de configuration : il dit ce qui manque.                                                                                                                                                     |
+| « L'arrêt … n'est pas dans la liste des arrêts ETS »                         | Vérifiez le numéro sur le panneau. Un arrêt tout neuf arrive avec la prochaine version.                                                                                                                                  |
+| « ETS a mal répondu ces derniers temps : prochain essai dans … »             | Rien à faire : l'intégration réessaie seule à ce moment ; les appareils affichent 999 / `Inconnu`.                                                                                                                       |
+| « (liste incomplète) », « Le service d'horaires (Transitous) ne répond pas » | Rien à faire : les bus suivis restent affichés. Les horaires sont redemandés, de moins en moins souvent tant que la panne dure (toutes les 6 heures au plus long).                                                       |
+| « … n'est plus mis à jour depuis … min »                                     | Le flux d'ETS s'est arrêté : rien à faire, les appareils reviennent avec lui.                                                                                                                                            |
+| « Le flux de données ouvertes de ETS a disparu », « … refuse le flux »       | La Ville a déplacé, retiré ou restreint son flux : suivez les mises à jour de cette intégration.                                                                                                                         |
+| Un arrêt reste à 999                                                         | Aucun passage dans les 16 prochaines heures, ou un filtre de ligne qui ne correspond à aucune ligne de l'arrêt.                                                                                                          |
+| La scène « Passage imminent » ne part pas                                    | Le bus n'était pas suivi en direct (**~**) : prenez « Passage imminent (au choix) » et choisissez « Aussi les passages prévus, non suivis ». Ou la **Ligne** n'est pas écrite comme sur le tableau (`900X`, pas `900x`). |
+| Un quai du SLR affiche des temps « ~ »                                       | Normal : ETS ne publie pas de temps réel pour le SLR, les horaires prévus sont affichés.                                                                                                                                 |
 
 ## Vie privée, données et licences
 
@@ -136,7 +201,7 @@ ligne.
   la Ville d'Edmonton, sous les
   [City of Edmonton Open Data Terms of Use](https://data.edmonton.ca/stories/s/City-of-Edmonton-Open-Data-Terms-of-Use/msh8-if28)
   (la liste des arrêts est mise à jour à chaque version).
-- Horaires du SLR et directions : [Transitous](https://transitous.org/sources/),
+- Horaires, directions et descriptions des arrêts : [Transitous](https://transitous.org/sources/),
   un service communautaire gratuit, à partir des données d'ETS.
 - Code de l'intégration : licence Apache 2.0.
 

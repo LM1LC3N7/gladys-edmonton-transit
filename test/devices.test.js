@@ -18,7 +18,7 @@ import {
   pollDevice,
   refreshDeviceNow,
 } from '../src/devices/index.js';
-import { NO_DEPARTURE_MINUTES } from '../src/devices/stop.js';
+import { formatSummary, NO_DEPARTURE_MINUTES } from '../src/devices/stop.js';
 import { createBikeStationBlueprint } from '../src/devices/bikeStation.js';
 import { assertCoreDevice } from './helpers/coreFeature.js';
 import { clearPollSchedule } from '../src/devices/pollSchedule.js';
@@ -27,6 +27,7 @@ import { clearPublishReports } from '../src/devices/publish.js';
 import { clearReadings } from '../src/devices/readings.js';
 import { clearSceneMemory } from '../src/scenes/triggers.js';
 import { clearRealtimeCache } from '../src/api/realtime.js';
+import { clearBoardMemory } from '../src/api/board.js';
 import { clearTransitousCache } from '../src/api/transitous.js';
 import { clearSuggestions } from '../src/devices/suggestions.js';
 import { NETWORK } from '../src/network.js';
@@ -36,7 +37,7 @@ const ALERTS = new URL(NETWORK.realtime.alertsUrl).pathname;
 
 // No key: the ETS feeds are open.
 const config = normalizeConfig({
-  stops: '1321, 18761@CAPITAL:Train to work',
+  stops: '1321, 2203@411:Bus to work',
   max_departures: 2,
   language: 'fr',
 });
@@ -55,19 +56,18 @@ function tripFeed(nowSeconds) {
   });
 }
 
-const lrt = {
-  stopId: '18761',
-  routeId: '021R',
-  shortName: 'Capital',
-  headsign: 'Century Park',
+const southgate = {
+  stopId: '2203',
+  routeId: '411',
+  shortName: '411',
+  headsign: 'Southgate',
 };
 
 function routes(extra = {}) {
   return {
     [TRIP_UPDATES]: tripFeed(Math.floor(Date.now() / 1000)),
     [ALERTS]: alertsFeed([]),
-    // The LRT platforms read the Transitous timetable.
-    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 5, ...lrt }]),
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 5.5, ...southgate }]),
     ...extra,
   };
 }
@@ -80,6 +80,7 @@ beforeEach(() => {
   clearSceneMemory();
   clearRealtimeCache();
   clearTransitousCache();
+  clearBoardMemory();
   clearSuggestions();
 });
 afterEach(() => restoreFetch());
@@ -92,11 +93,11 @@ test('one device per watched stop, plus the lines, and no bike device in Edmonto
   );
   assert.deepEqual(
     devices.map((device) => device.name),
-    ['ETS – SLR', 'ETS – 100 Street & 102 Avenue', 'Train to work'],
+    ['ETS – SLR', 'ETS – 100 Street & 102 Avenue', 'Bus to work'],
   );
   assert.deepEqual(
     devices.map((device) => device.external_id),
-    ['transit-lines:network', 'transit-stop:1321', 'transit-stop:18761@CAPITAL'],
+    ['transit-lines:network', 'transit-stop:1321', 'transit-stop:2203@411'],
   );
 });
 
@@ -129,7 +130,7 @@ test('every feature of every device kind has a numeric min and max and the other
         features += assertCoreDevice(device, `${device.name} ${max} ${language}`);
       }
     }
-    // The bike share is unused in Edmonton, its code is shared with the sister repositories.
+    // The bike share is unused here, its code is shared with the sister repositories.
     const bikes = createBikeStationBlueprint({ id: '7', name: 'Station' });
     features += assertCoreDevice(
       bikes.buildDevice(gladys, normalizeConfig({ ...config, language })),
@@ -154,19 +155,82 @@ test('feature names follow the configured language', () => {
   assert.equal(arret.features[0].name, 'Prochain passage');
 });
 
-test('polling a stop publishes the board, and the sentinel for missing departures', async () => {
-  stubFetch(routes());
+/** What a device last published, per feature key. */
+const lastStates = (gladys, device) =>
+  Object.fromEntries(
+    gladys.published.map((state) => [
+      state.featureExternalId.replace(`${device}:`, ''),
+      state.state ?? state.text,
+    ]),
+  );
+
+test('polling a stop publishes the tracked bus, then the scheduled one', async () => {
+  stubFetch(
+    routes({
+      '/v5/stoptimes': stopTimesPayload(Date.now(), [
+        { minutes: 2, tripId: 'T1' },
+        { minutes: 25.5, tripId: 'T2', routeId: '2', shortName: '2' },
+      ]),
+    }),
+  );
   const gladys = createFakeGladys();
   await pollDevice(gladys, { external_id: 'transit-stop:1321' }, config);
+  assert.deepEqual(lastStates(gladys, 'transit-stop:1321'), {
+    departure_1: 3,
+    departure_1_route: '523',
+    departure_2: 25,
+    departure_2_route: '2',
+    departures: '523 3 min · 2 ~25 min',
+  });
+});
 
-  const byFeature = Object.fromEntries(
-    gladys.published.map((state) => [state.featureExternalId, state.state ?? state.text]),
+test('a route nobody names reads "?", never a blank', async () => {
+  const unnamed = { minutes: 25.5, routeId: '99999', shortName: '' };
+  stubFetch(routes({ '/v5/stoptimes': stopTimesPayload(Date.now(), [unnamed]) }));
+  const gladys = createFakeGladys();
+  await pollDevice(gladys, { external_id: 'transit-stop:1321' }, config);
+  const states = lastStates(gladys, 'transit-stop:1321');
+  assert.deepEqual([states.departure_2_route, states.departures], ['?', '523 3 min · ? ~25 min']);
+});
+
+test('the sentinel says no departure, neither tracked nor scheduled', async () => {
+  assert.equal(NO_DEPARTURE_MINUTES, 999);
+  stubFetch(
+    routes({ '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 2, tripId: 'T1' }]) }),
   );
-  assert.equal(byFeature['transit-stop:1321:departure_1'], 3);
-  assert.equal(byFeature['transit-stop:1321:departure_1_route'], '523');
-  assert.equal(byFeature['transit-stop:1321:departure_2'], NO_DEPARTURE_MINUTES);
-  assert.equal(byFeature['transit-stop:1321:departure_2_route'], '');
-  assert.equal(byFeature['transit-stop:1321:departures'], '523 3 min');
+  const gladys = createFakeGladys();
+  await pollDevice(gladys, { external_id: 'transit-stop:1321' }, config);
+  assert.deepEqual(lastStates(gladys, 'transit-stop:1321'), {
+    departure_1: 3,
+    departure_1_route: '523',
+    departure_2: 999,
+    departure_2_route: '',
+    departures: '523 3 min',
+  });
+});
+
+test('without the timetable, the summary says that the list is incomplete', async () => {
+  const down = { '/v5/stoptimes': { status: 503, body: '' } };
+  stubFetch(routes(down));
+  const gladys = createFakeGladys();
+  await pollDevice(gladys, { external_id: 'transit-stop:1321' }, config);
+  assert.equal(lastStates(gladys, 'transit-stop:1321').departures, '523 3 min (liste incomplète)');
+  const bus = [{ route: '523', minutes: 3, realtime: true }];
+  assert.equal(formatSummary(bus, 'en', { en: 'x' }), '523 3 min (incomplete list)');
+  assert.equal(formatSummary(bus, 'en'), '523 3 min');
+
+  // Nothing tracked either: unknown, and nothing published that says otherwise.
+  clearPollSchedule();
+  clearRealtimeCache();
+  restoreFetch();
+  const empty = encodeFeed({ timestamp: Math.floor(Date.now() / 1000) });
+  stubFetch(routes({ ...down, [TRIP_UPDATES]: empty }));
+  const before = gladys.published.length;
+  await assert.rejects(
+    pollDevice(gladys, { external_id: 'transit-stop:1321' }, config),
+    /departures unknown/,
+  );
+  assert.equal(gladys.published.length, before);
 });
 
 test('polling the lines publishes a status and a message per line', async () => {
@@ -190,24 +254,25 @@ test('the ticks inside the refresh interval do not read the API again', async ()
   const gladys = createFakeGladys();
   await pollDevice(gladys, { external_id: 'transit-stop:1321' }, config);
   await pollDevice(gladys, { external_id: 'transit-stop:1321' }, config);
-  assert.equal(calls.length, 1);
+  // The feed and the timetable.
+  assert.equal(calls.length, 2);
 
   // A device just created is read right away, whole.
   clearRealtimeCache();
   const before = gladys.published.length;
   await refreshDeviceNow(gladys, { external_id: 'transit-stop:1321' }, config);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.equal(gladys.published.length - before, 5);
 });
 
 test('unchanged values are not published twice', async () => {
   stubFetch(routes());
   const gladys = createFakeGladys();
-  await pollDevice(gladys, { external_id: 'transit-stop:18761@CAPITAL' }, config);
+  await pollDevice(gladys, { external_id: 'transit-stop:2203@411' }, config);
   clearPollSchedule();
   clearRealtimeCache();
   const before = gladys.published.length;
-  await pollDevice(gladys, { external_id: 'transit-stop:18761@CAPITAL' }, config);
+  await pollDevice(gladys, { external_id: 'transit-stop:2203@411' }, config);
   assert.equal(gladys.published.length, before);
 });
 
@@ -218,10 +283,16 @@ test('a device removed from the configuration is ignored', async () => {
 });
 
 test('an LRT platform shows the timetable, marked as scheduled, every 2 minutes at most', async () => {
+  const lrt = {
+    stopId: '18761',
+    routeId: '021R',
+    shortName: 'Capital',
+    headsign: 'Century Park',
+  };
   const calls = stubFetch({
     '/v5/stoptimes': stopTimesPayload(Date.now(), [
-      { minutes: 4, ...lrt },
-      { minutes: 12, ...lrt },
+      { minutes: 4.5, ...lrt },
+      { minutes: 12.5, ...lrt },
     ]),
   });
   const gladys = createFakeGladys();
@@ -233,13 +304,54 @@ test('an LRT platform shows the timetable, marked as scheduled, every 2 minutes 
 
   await pollDevice(gladys, { external_id: 'transit-stop:18761' }, platform);
   const summary = gladys.published.find((state) => state.featureExternalId.endsWith(':departures'));
-  assert.match(summary.text, /^Capital ~[34] min · Capital ~1[12] min$/);
+  assert.match(summary.text, /^Capital ~4 min · Capital ~12 min$/);
   // The ETS real time has no LRT: it is not even read.
   assert.ok(calls.every((call) => !call.url.includes('TripUpdates')));
 
   // A bus stop next to it keeps the real time.
   const bus = normalizeConfig({ stops: '1321', watch_lines: false });
   assert.equal(buildBlueprints(gladys, bus)[0].pollIntervalMs(bus), 60_000);
+});
+
+test('a bay of a terminal: its filter on the route, in the feed and the timetable', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  stubFetch({
+    '/v5/stoptimes': stopTimesPayload(Date.now(), [
+      { minutes: 4, ...southgate, tripId: 'V1' },
+      { minutes: 9, stopId: '2203', routeId: '107', shortName: '107' },
+      { minutes: 34.5, ...southgate, tripId: 'V3' },
+    ]),
+    [TRIP_UPDATES]: encodeFeed({
+      timestamp: now,
+      entities: [
+        {
+          tripUpdate: {
+            trip: { tripId: 'V1', routeId: '411' },
+            stopTimeUpdates: [{ stopId: '2203', departure: { time: now + 245 } }],
+          },
+        },
+        {
+          tripUpdate: {
+            trip: { tripId: 'V2', routeId: '107' },
+            stopTimeUpdates: [{ stopId: '2203', departure: { time: now + 485 } }],
+          },
+        },
+      ],
+    }),
+  });
+  const gladys = createFakeGladys();
+  const platform = normalizeConfig({ stops: '2203@411', watch_lines: false });
+  const [blueprint] = buildBlueprints(gladys, platform);
+  assert.equal(blueprint.pollIntervalMs(platform), 60_000);
+  const board = await blueprint.read(platform);
+  // The 107 calls at the same bay: the filter keeps the 411 only.
+  assert.deepEqual(
+    board.departures.map((departure) => [departure.route, departure.realtime]),
+    [
+      ['411', true],
+      ['411', false],
+    ],
+  );
 });
 
 test('a stop code missing from the stop table says so', async () => {
@@ -308,14 +420,21 @@ test('the real time needs no key, is read every minute, and cannot be turned off
   const [blueprint] = buildBlueprints(gladys, off);
   assert.equal(blueprint.pollIntervalMs(off), 60_000);
   const board = await blueprint.read(off);
-  assert.equal(board[0].route, '523');
-  assert.equal(board[0].realtime, true);
-  // Transitous is not asked for the board.
-  assert.ok(calls.every((call) => !call.url.includes('/v5/stoptimes')));
+  assert.equal(board.departures[0].route, '523');
+  assert.equal(board.departures[0].realtime, true);
+  // Read again a minute later: the feed, not the timetable.
+  clearRealtimeCache();
+  await blueprint.read(off);
+  assert.deepEqual(
+    [TRIP_UPDATES, '/v5/stoptimes'].map(
+      (path) => calls.filter(({ url }) => url.includes(path)).length,
+    ),
+    [2, 1],
+  );
 });
 
 test('search_stops lists the codes with the directions of their routes', async () => {
-  stubFetch({ '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3 }]) });
+  stubFetch({ '/v5/stoptimes': stopTimesPayload(Date.now(), [{ minutes: 3.5 }]) });
   const message = await ACTIONS.search_stops(createFakeGladys(), {
     fields: { query: '100 street 102 avenue' },
     config,

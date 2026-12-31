@@ -28,6 +28,9 @@ export const NETWORK = {
    */
   gtfs: {
     url: `${FEEDS}/GTFS/gtfs.zip`,
+    // The terms the redistributed stop table stays under; written into gtfs/*.json.
+    termsUrl:
+      'https://data.edmonton.ca/stories/s/City-of-Edmonton-Open-Data-Terms-of-Use/msh8-if28',
     stopName: (row) => row.stop_name,
     // The feed is regional: St. Albert, Strathcona County, Fort Saskatchewan…
     // list their stops behind a letter ("A0001", "S1001"), often with the
@@ -41,9 +44,21 @@ export const NETWORK = {
   transitousPrefix: 'ca-Edmonton-Transit-Service_',
 
   /**
+   * A stop served every day, holidays included, never more than 382 minutes without a
+   * departure in the whole GTFS (2026-11-26 to 2027-02-06): when it has none either,
+   * the timetable does not cover today (src/api/transitous.js `timetableCovers`).
+   */
+  timetableLandmark: '1321',
+
+  /**
    * The ETS real time, open: no key, no account. The GTFS-Realtime
    * TripUpdates cover the buses (the LRT is not in them) with the stop_ids,
    * trip_ids and route_ids of the static GTFS.
+   *
+   * A trip drops the stops behind its vehicle and lists every other one: no stop still
+   * ahead was left out on 19 reads (2026-12-30, evening and night), so neither
+   * `skipsStops` nor `listsEveryStop` is set. A stop left out by a detour is SKIPPED.
+   * The header was 30 s old at most in that night.
    */
   realtime: {
     keyless: true,
@@ -51,6 +66,8 @@ export const NETWORK = {
     portal: 'https://data.edmonton.ca/browse?q=ets',
     tripUpdatesUrl: `${FEEDS}/TripUpdate/TripUpdates.pb`,
     alertsUrl: `${FEEDS}/Alert/Alerts.pb`,
+    /** The TripUpdates are never read again sooner: the shortest interval offered. */
+    rebuildMs: 30_000,
     /**
      * The request of one feed: nothing to add.
      * @param {string} url

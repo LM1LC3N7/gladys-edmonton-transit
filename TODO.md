@@ -4,3 +4,19 @@
 
 - Migration review minors: see `_lots/migration-reviews/w12-gladys-edmonton-transit-r1.md`.
 - 2026-12-08 — Logo: permitted; https://www.edmonton.ca/conditionsofuse ('Trade Marks': the City logo, crest and banner are registered trademarks of the City; no ban on use, content licensed for personal non-commercial use unmodified); logo = https://www.edmonton.ca/themes/coe_edmontonca/images/interface/coe-logo.svg (header of https://www.edmonton.ca, ETS being a City service); holder the City of Edmonton read there; card moved to the south-east corner (title).
+
+## Real time completed with the timetable (2026-12-31)
+
+- **Neither `skipsStops` nor `listsEveryStop`**: 19 reads (2026-12-30 23:20 to 12-31 07:52
+  UTC). A stop left out by a detour is SKIPPED in the feed, and no stop still ahead of the
+  vehicle was missing from a trip.
+- **Copies of a trip**: of 217,276 calls due within the hour, 19,271 were a bus the feed
+  lists twice, 4,040 of them at another minute (22.6 min apart at most). The update with a
+  vehicle is the one shown (`withoutCopies`).
+- **`src/scenes/triggers.js`**: `departure_approaching` keeps starting by the timetable at
+  the LRT platforms, as it did in 0.1.5; the new trigger needs the choice "also scheduled".
+- **Known limits**: a scheduled departure may be a bus that does not run (nothing in the
+  feed says so). `delay` is wrong on 0.7 % of the calls with a vehicle: only the colour of a
+  late bus in the widget uses it.
+- Not verified: the text of the City of Edmonton Open Data Terms of Use (its page needs a
+  browser).

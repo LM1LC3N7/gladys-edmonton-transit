@@ -8,8 +8,14 @@
 // A route is either:
 //   - a plain object / array: a 200 JSON body;
 //   - a Uint8Array: a 200 binary body (a GTFS-Realtime feed);
-//   - { status, body }: any status, with a text body (an operator refusal).
+//   - { status, body, headers? }: any status, with a text body (an operator
+//     refusal), and its headers (`Retry-After`).
+//
+// The answer is a real `Response`: the integration reads its body as a
+// stream, bounded (src/api/http.js). Each stub starts with no source paused.
 // -----------------------------------------------------------------------------
+
+import { clearPauses } from '../../src/api/http.js';
 
 const realFetch = globalThis.fetch;
 
@@ -20,6 +26,7 @@ const realFetch = globalThis.fetch;
  * @param {Record<string, unknown>} routes
  */
 export function stubFetch(routes) {
+  clearPauses();
   const calls = [];
   globalThis.fetch = async (url, options = {}) => {
     const href = String(url);
@@ -34,17 +41,14 @@ export function stubFetch(routes) {
       route && typeof route === 'object' && 'status' in route && !(route instanceof Uint8Array);
     const status = explicit ? route.status : 200;
     const body = explicit ? route.body : route;
-    return {
-      ok: status < 400,
+    const bytes =
+      body instanceof Uint8Array
+        ? body
+        : new TextEncoder().encode(typeof body === 'string' ? body : JSON.stringify(body));
+    return new Response(status === 204 || status === 304 ? null : bytes, {
       status,
-      headers: new Headers(),
-      json: async () => (typeof body === 'string' ? JSON.parse(body) : body),
-      text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
-      arrayBuffer: async () => {
-        const bytes = body instanceof Uint8Array ? body : new TextEncoder().encode(String(body));
-        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-      },
-    };
+      headers: explicit && route.headers ? route.headers : {},
+    });
   };
   return calls;
 }

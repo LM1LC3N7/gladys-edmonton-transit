@@ -1,6 +1,7 @@
 {
- "generated": "2026-10-11",
+ "generated": "2026-12-31",
  "source": "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/GTFS/gtfs.zip",
+ "terms": "https://data.edmonton.ca/stories/s/City-of-Edmonton-Open-Data-Terms-of-Use/msh8-if28",
  "routes": {
   "1": "1",
   "10": "10",
@@ -50,7 +51,6 @@
   "443": "443",
   "450": "450",
   "451": "451",
-  "460": "460",
   "501": "501",
   "502": "502",
   "503": "503",
@@ -202,7 +202,6 @@
   "054": "54",
   "055": "55",
   "056": "56",
-  "071": "CapRep",
   "110X": "110X",
   "120X": "120X",
   "130X": "130X",
@@ -243,8 +242,6 @@
   "A32": "A32",
   "A33": "A33",
   "Capital": "Capital",
-  "CapRep": "CapRep",
-  "F1": "F1",
   "F600": "600",
   "F610": "610",
   "F611": "611",

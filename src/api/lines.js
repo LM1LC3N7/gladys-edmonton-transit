@@ -16,8 +16,13 @@
 // -----------------------------------------------------------------------------
 
 import { createLogger } from '@gladysassistant/integration-sdk';
-import { readFeed, readJson } from './realtime.js';
-import { ALERT_EFFECT, ALERT_SEVERITY, decodeAlerts } from './gtfsRealtime.js';
+import { readFeed, readJson, STALE_FEED_SECONDS } from './realtime.js';
+import {
+  ALERT_EFFECT,
+  ALERT_SEVERITY,
+  decodeAlerts,
+  GtfsRealtimeDecodeError,
+} from './gtfsRealtime.js';
 import { NETWORK } from '../network.js';
 
 const logger = createLogger({ name: 'lines' });
@@ -91,6 +96,20 @@ const SEVERITY = {
   [LINE_STATUS.DISRUPTED]: 3,
 };
 
+/** The longest message published for a line. */
+export const MAX_MESSAGE = 500;
+
+/**
+ * A message cut cleanly at a word within the limit, with an ellipsis.
+ * @param {string} text
+ */
+export function boundMessage(text) {
+  if (text.length <= MAX_MESSAGE) return text;
+  const cut = text.slice(0, MAX_MESSAGE - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > MAX_MESSAGE / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
 /**
  * The status of every line out of a decoded alerts feed.
  *
@@ -132,12 +151,39 @@ export function parseAlerts(feed, { language, now = Date.now() }) {
   const result = [...lines.values()].map(({ messages, routeIds: _routeIds, ...line }) => ({
     ...line,
     // The message shown is the one of the status retained.
-    message: messages
-      .filter((entry) => entry.status === line.status)
-      .map((entry) => entry.text)
-      .join(' '),
+    message: boundMessage(
+      messages
+        .filter((entry) => entry.status === line.status)
+        .map((entry) => entry.text)
+        .join(' '),
+    ),
   }));
   return { timestamp: feed?.timestamp, lines: result };
+}
+
+/** Every line unknown, without a message. */
+export function unknownLines() {
+  return LINES.map(({ routeIds: _routeIds, ...line }) => ({
+    ...line,
+    status: LINE_STATUS.UNKNOWN,
+    message: '',
+  }));
+}
+
+/**
+ * Decode a GTFS-Realtime alerts feed, refusing one that cannot be told from
+ * "no alert": an empty body, or no header timestamp (the real feed without
+ * any alert still carries its header, 15 bytes). Publishing those as
+ * "Normal" would fire a false "restored" scene event.
+ * @param {Uint8Array} buffer
+ */
+export function readAlertsFeed(buffer) {
+  if (!buffer || buffer.length === 0) throw new GtfsRealtimeDecodeError('empty alerts feed');
+  const feed = decodeAlerts(buffer);
+  if (!Number.isInteger(feed.timestamp) || feed.timestamp <= 0) {
+    throw new GtfsRealtimeDecodeError('alerts feed without a header timestamp');
+  }
+  return feed;
 }
 
 /**
@@ -152,7 +198,17 @@ export async function fetchLineStatus(config, { now = Date.now() } = {}) {
   const { lineAlerts } = NETWORK.realtime;
   const feed = lineAlerts
     ? lineAlerts.parse(await readJson(config, lineAlerts.url, 'Alerts'))
-    : decodeAlerts(await readFeed(config, NETWORK.realtime.alertsUrl, 'Alerts'));
+    : readAlertsFeed(await readFeed(config, NETWORK.realtime.alertsUrl, 'Alerts'));
+  // A feed whose header is old says nothing about now: an alert removed
+  // since, or one added, would not show. Every line is unknown, never normal.
+  const nowSeconds = Math.floor(now / 1000);
+  if (!lineAlerts && nowSeconds - feed.timestamp > STALE_FEED_SECONDS) {
+    logger.warn(
+      `The ${NETWORK.operator} alerts feed is ${Math.round((nowSeconds - feed.timestamp) / 60)} ` +
+        'minutes old: the line status is unknown.',
+    );
+    return { timestamp: feed.timestamp, lines: unknownLines() };
+  }
   // Calgary Transit writes the effect and the title of its alerts in HTML.
   const { tidyAlerts } = NETWORK.realtime;
   const status = parseAlerts(tidyAlerts ? tidyAlerts(feed) : feed, {

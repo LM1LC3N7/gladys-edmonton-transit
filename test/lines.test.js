@@ -6,9 +6,11 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   classifyAlert,
+  boundMessage,
   fetchLineStatus,
   isActive,
   LINE_STATUS,
+  MAX_MESSAGE,
   parseAlerts,
   pickText,
 } from '../src/api/lines.js';
@@ -94,10 +96,23 @@ test('helpers: texts, periods, effects', () => {
 });
 
 test('the status is read from the open alerts feed, without a key', async () => {
-  const calls = stubFetch({ [ALERTS]: alertsFeed([lineAlert('capital')]) });
+  const calls = stubFetch({ [ALERTS]: alertsFeed([lineAlert('capital')], NOW) });
   const status = await fetchLineStatus(normalizeConfig(), { now: NOW_MS });
   assert.equal(statuses(status).capital, LINE_STATUS.DISRUPTED);
   assert.equal(calls[0].url, NETWORK.realtime.alertsUrl);
   // ETS refuses a strict protobuf Accept header (HTTP 406).
   assert.match(calls[0].headers.Accept, /\*\/\*/);
+});
+
+test('the message of a line is bounded, cut at a word', () => {
+  const long = Array.from({ length: 4000 }, (_, index) => `word${index}`).join(' ');
+  const status = read([lineAlert('capital', long)]);
+  const message = status.lines.find((line) => line.id === 'capital').message;
+  assert.ok(message.length <= MAX_MESSAGE, `length ${message.length}`);
+  assert.ok(message.length > MAX_MESSAGE - 20);
+  assert.ok(message.endsWith('…'));
+  assert.match(message.slice(0, -1), /word\d+$/);
+  assert.equal(boundMessage('short'), 'short');
+  assert.equal(boundMessage('x'.repeat(MAX_MESSAGE)), 'x'.repeat(MAX_MESSAGE));
+  assert.equal(boundMessage('x'.repeat(MAX_MESSAGE + 1)).length, MAX_MESSAGE);
 });

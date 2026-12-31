@@ -12,7 +12,7 @@
 // -----------------------------------------------------------------------------
 
 import { NETWORK } from './network.js';
-import { normalizeRoute } from './api/stops.js';
+import { normalizeRoute, stopByCode } from './api/stops.js';
 
 // Defaults: they MUST stay consistent with the `default` values declared in the
 // `config_schema` of the manifest (test/manifest.test.js enforces it).
@@ -171,7 +171,11 @@ export function parseStopEntry(entry) {
   const name = separatorIndex === -1 ? null : entry.slice(separatorIndex + 1).trim() || null;
 
   const [rawId, rawRoutes] = target.split('@');
-  const id = rawId.trim();
+  // The device id is the code of the table ("0477"), however it was typed
+  // ("477"): one stop, one device. A code the table does not know is kept as
+  // typed, and reported unknown.
+  const typed = rawId.trim();
+  const id = stopByCode(typed)?.code ?? typed;
   if (id.length === 0) {
     return null;
   }

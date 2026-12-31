@@ -24,9 +24,11 @@ COPY index.js ./
 COPY src ./src
 COPY gtfs ./gtfs
 COPY gladys-assistant-integration.json ./
+COPY LICENSE NOTICE ./
 
 # The only writable location allowed at runtime.
 ENV NODE_ENV=production
+RUN mkdir -p /data && chown node:node /data
 VOLUME ["/data"]
 
 # Run as an unprivileged user (already present in the node image).

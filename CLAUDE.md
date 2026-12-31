@@ -14,8 +14,7 @@ lines).
 Not affiliated with ETS nor the City of Edmonton. Data: the ETS static GTFS,
 GTFS-Realtime TripUpdates and service alerts (City of Edmonton open data,
 keyless; the static GTFS ships as a stop table in `gtfs/`), and Transitous
-(keyless: the LRT timetable, the direction of the departures, stop
-descriptions). **No key anywhere.**
+(keyless: the timetable, the direction of the departures, stop descriptions). **No key anywhere.**
 
 **Inactive shared code.** Edmonton has no docked bike share (`NETWORK.bike` is
 null): `src/api/bikes.js` and `src/devices/bikeStation.js` stay, unused, to
@@ -58,22 +57,27 @@ batch the pushes (one push a day at most, unless asked otherwise).
 ## Layout
 
 ```
-index.js                      SDK wiring only: handlers, connect, status
+index.js                      starts src/app.js
+src/app.js                    SDK wiring only: handlers, connect, status
+src/configLoader.js           getConfig() on `connected`, tried again until it answers
 src/network.js                the network: operator, feeds, key, lines, bike share
 src/config.js                 defaults, type coercion, watch-list mini-syntax, request estimate
-src/api/http.js               fetch with timeout and User-Agent
+src/api/http.js               fetch with timeout, bounded bodies, pauses per source
 src/api/stops.js              the stop table (gtfs/): code → stop_ids, search, nearby, route labels
 src/api/gtfsRealtime.js       minimal GTFS-Realtime decoder (watched stops only; alerts)
-src/api/realtime.js           operator feeds (key or open): departures, feed caches, errors
+src/api/board.js              the board of a stop: the feed completed with the timetable
+src/api/realtime.js           operator feeds (key or open): reads, caches, dead feeds, errors
+src/api/quietDays.js          the days without any bus (gtfs/quiet.json), "no departure" for sure
 src/api/lines.js              line status from the service alerts (GTFS-RT or translated JSON)
 src/api/bikes.js              bike share GBFS client, per-cycle cache, station search
-src/api/transitous.js         Transitous: departures of a stop code, descriptions
+src/api/transitous.js         Transitous: timetable of a stop code (30 min cache), descriptions
 src/status.js                 the connection status line: what the user must do next
 src/devices/index.js          device registry (typed + suggested + created) + manifest actions
 src/devices/suggestions.js    the stops and bike stations closest to the house
 src/devices/stop.js           one device per watched stop
 src/devices/lineStatus.js     the line status device
 src/devices/bikeStation.js    one device per watched bike station
+src/devices/outage.js         reads failing in a row: unknown states once, status line
 src/devices/pollSchedule.js   drops the poll ticks inside the configured interval
 src/devices/stateCache.js     drops the states that did not move since the last read
 src/devices/publish.js        publishes only to the features the created device has
@@ -82,6 +86,7 @@ src/devices/refreshLoop.js    the container's own ticker over the created device
 src/scenes/triggers.js        scene events, computed between two polls of a device
 src/scenes/actions.js         scene actions: a fresh read handed to the scene
 src/widgets/index.js          dashboard widgets
+scripts/mutants.mjs           mutation check of the guards (scripts/mutants.json)
 scripts/update-stops.mjs      generates gtfs/ from the static GTFS (ZIP + CSV, no dependency)
 gtfs/                         the stop table, shipped with the image
 test/                         node:test suites; helpers: fake SDK, fetch stub, GTFS-RT encoder, fixtures
@@ -106,7 +111,8 @@ cards.
   Saskatchewan, Beaumont and Leduc list their stops too, behind a letter
   ("A0001", "S1001") and often with the code of an ETS stop.
   `NETWORK.gtfs.keepStop` keeps the stop_ids made of digits only (checked on
-  the static GTFS of 2026-10: 5,326 codes). Stations (`Q…`, no code) and
+  the static GTFS of 2026-12-31: 5,391 codes in the table, those of the former
+  timetables kept). Stations (`Q…`, no code) and
   entrances (`E…`) are left out: an LRT platform is a stop of its own, one per
   direction ("Churchill Station": 18761, 18762). `gtfs/stops.json` holds
   `[code, name, lat, lon, ids, query]`, and a 7th element `1` on the 65 LRT
@@ -120,9 +126,16 @@ cards.
   (`scheduleOnly`). Same stop_ids, trip_ids and route_ids as the static
   GTFS; delays given. A trip on a detour comes twice: as itself, and as a
   TripUpdate whose descriptor has only a `modified_trip` (trip
-  modifications, field 7), without a route. The decoder names it by its
-  `affected_trip_id`, and `departuresFromFeed` keeps one departure per trip
-  and stop. `direction_id` holds odd values (6): unused.
+  modifications, field 7), or a `trip_properties.trip_id`, without a route. The decoder
+  gives it the name of its trip, and `src/api/board.js` keeps one departure per trip and
+  stop, the one with a vehicle. `direction_id` holds odd values (6): unused.
+  Read on 2026-12-30 and 31 (19 reads, 23:20 to 07:52 UTC): `start_date` is the day of
+  service, also after midnight; `delay` is missing from 4 calls in 10; a stop left out by
+  a detour is SKIPPED, and no stop still ahead of the vehicle was missing from a trip, so
+  neither `skipsStops` nor `listsEveryStop` is set; the header was 30 s old at most.
+- **The static GTFS** of 2026-12-31 covers 2026-11-26 to 2027-02-06, without
+  `calendar.txt`; every day has buses, December 25 and January 1 included
+  (`gtfs/quiet.json` is empty); times are whole minutes, the latest 28:00.
 - **The decoder** (`src/api/gtfsRealtime.js`) was cross-checked against the
   official `gtfs-realtime-bindings` 2.2.0 in both directions. Re-run such a
   check if you touch the wire-format code.
@@ -131,11 +144,45 @@ cards.
   it names its route_id (021R, 022R, 023R) without a stop. No LRT alert was
   seen when this was written: check the route_id an LRT alert names when one
   comes.
-- **Transitous**: ids are `ca-Edmonton-Transit-Service_<stop_id>`; it has ETS
-  real time for the buses (`realTime: true`), the timetable for the LRT.
+- **Transitous**: ids are `ca-Edmonton-Transit-Service_<stop_id>`. On 9 stops asked on
+  2026-12-31, the trip_id, day of service, start and time were those of the static GTFS,
+  after midnight too; it has nothing after 2027-02-06 yet.
   Headsigns repeat the route ("9 Southgate"): `tidyHeadsign` drops it.
   Usage policy: open-source non-commercial, User-Agent with a contact, stay
   light — keep the caches and the 120 s floor (`MIN_SCHEDULE_POLL_FREQUENCY`).
+
+## The board of a stop (`src/api/board.js`)
+
+What holds the two sources together:
+
+- **One bus, one departure.** `pairCalls` pairs each call of the feed with a call of
+  the timetable: trip_id and day of service, then, for a trip_id the timetable does not
+  have, the start time of the trip, the planned minute (when the feed gives `delay`), the
+  nearest one of the route within 10 minutes. The calls of a loop are paired in order.
+  `run` is the timetable's name of the bus, whichever source shows it, `planned` which of
+  its calls: the scenes follow both.
+- **A scheduled departure is hidden** when its run is cancelled, skips the stop, is
+  followed past it, or was given here a time that is now over (`lastSeen`).
+- **A vehicle knows better than its copy** (`withoutCopies`): for the same trip, stop and
+  `stop_sequence`, the update with a vehicle is the one shown.
+- **The last stop a trip lists is its terminus**, unless the timetable has the trip
+  leave from there.
+- **What is unknown is said** (`incomplete`, or an error with a `userMessage`), never
+  "no departure": timetable down, run out, not covering today
+  (`NETWORK.timetableLandmark` tells it from a quiet stop).
+- **The LRT platforms** (`scheduleOnly`) read the timetable alone, every 2 minutes, from
+  the same half-hour cache.
+- **The sisters share this code.** What differs is in `src/network.js`.
+
+## The scenes "departure approaching"
+
+Gladys compares an event only with the fields **stored in the scene**
+(`server/lib/scene/scene.triggers.js`): a field added to a trigger later matches every
+value in the scenes made before, `required` or not. So `departure_approaching` never
+gets a new field that splits its events: it stays "tracked live", and the choice is on
+`departure_approaching_tracking`. The LRT platforms, which the feed never has, always
+started the first one by their timetable: they still do (`timetableOnly`,
+src/scenes/triggers.js). `test/approaching.test.js` checks both.
 
 ## Conventions
 

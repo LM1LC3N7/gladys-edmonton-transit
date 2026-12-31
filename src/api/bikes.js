@@ -11,7 +11,7 @@
 // -----------------------------------------------------------------------------
 
 import { createLogger } from '@gladysassistant/integration-sdk';
-import { request } from './http.js';
+import { readBodyJson, request } from './http.js';
 import { NETWORK } from '../network.js';
 
 const logger = createLogger({ name: 'bikes' });
@@ -94,7 +94,7 @@ async function getJson(url) {
       `${BIKE_SHARE} GBFS ${url.split('?')[0]} answered HTTP ${response.status}`,
     );
   }
-  return response.json();
+  return readBodyJson(response);
 }
 
 /**

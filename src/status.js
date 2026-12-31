@@ -12,7 +12,8 @@
 // Each message fits in a couple of lines of the Configuration screen.
 // -----------------------------------------------------------------------------
 
-import { buildDiscoveredDevices } from './devices/index.js';
+import { buildBlueprints, buildDiscoveredDevices } from './devices/index.js';
+import { outageOf } from './devices/outage.js';
 import { DEVICE_TYPE as STOP_TYPE } from './devices/stop.js';
 import { DEVICE_TYPE as BIKE_TYPE } from './devices/bikeStation.js';
 import { DEVICE_TYPE as LINES_TYPE } from './devices/lineStatus.js';
@@ -124,6 +125,27 @@ export function describeStatus(gladys, config) {
             en: ` Without a key: a free ${NETWORK.operator} key adds the official real time.`,
             fr: ` Sans clé : une clé ${NETWORK.operator} gratuite ajoute le temps réel officiel.`,
           };
+
+  // Devices whose source has not answered for a while (src/devices/outage.js):
+  // said first, and "connected" only while another created device still reads.
+  const createdKeys = buildBlueprints(gladys, config)
+    .filter((blueprint) => created.has(blueprint.deviceExternalId(gladys)))
+    .map((blueprint) => blueprint.key);
+  const outage = outageOf(createdKeys);
+  if (outage.keys.length > 0) {
+    const why = outage.userMessage ?? {
+      en: `${NETWORK.operator} is not answering right now.`,
+      fr: `${NETWORK.operator} ne répond pas pour l’instant.`,
+    };
+    const all = outage.keys.length === createdKeys.length;
+    return {
+      connected: !all,
+      message: {
+        en: `${why.en} ${all ? 'Every device shows' : `${outage.keys.length} device(s) show`} “Unknown” or 999 until the next good read.`,
+        fr: `${why.fr} ${all ? 'Tous les appareils affichent' : `${outage.keys.length} appareil(s) affiche(nt)`} « Inconnu » ou 999 jusqu’à la prochaine bonne lecture.`,
+      },
+    };
+  }
 
   if (waiting.length > 0) {
     const what = inventory({

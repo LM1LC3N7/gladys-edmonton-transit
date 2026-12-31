@@ -13,6 +13,8 @@ Next patch: states Gladys refuses (it is restarting) count as failed reads of ET
   minutes. The approaches crossed meanwhile are lost, as in 0.1.7.
 - `npm run update-stops` lists the numbers ETS gave to another stop ("To check by hand"): their devices read the new stop.
 
+Next patch: minors E1, E2 and E4 of _lots/hors-lot/review-tables2-r3.md (src/status.js:85 and :196, a test for a removed stop then a feed down)
+
 ## Real time completed with the timetable (2026-12-31)
 
 - **Neither `skipsStops` nor `listsEveryStop`**: 19 reads (2026-12-30 23:20 to 12-31 07:52

@@ -5,6 +5,8 @@
 - Migration review minors: see `_lots/migration-reviews/w12-gladys-edmonton-transit-r1.md`.
 - 2026-12-08 — Logo: permitted; https://www.edmonton.ca/conditionsofuse ('Trade Marks': the City logo, crest and banner are registered trademarks of the City; no ban on use, content licensed for personal non-commercial use unmodified); logo = https://www.edmonton.ca/themes/coe_edmontonca/images/interface/coe-logo.svg (header of https://www.edmonton.ca, ETS being a City service); holder the City of Edmonton read there; card moved to the south-east corner (title).
 
+Next patch: a feed refused with another 4xx than 401 or 403 (except 404, 408, 410), or by a redirect to another host, must count as refused (src/api/realtime.js:140, see gladys-rome-transit); since 2026-12-31 08:22 UTC the feed holds copies without a vehicle at the scheduled time shown as tracked live (903 of 87,822), not covered by CLAUDE.md:132 and TODO.md:10; labels of the routes 460, 071, CapRep and F1 lost from the table; the manifest says tracked live for the old trigger, which starts at the scheduled time for the LRT
+
 ## Real time completed with the timetable (2026-12-31)
 
 - **Neither `skipsStops` nor `listsEveryStop`**: 19 reads (2026-12-30 23:20 to 12-31 07:52

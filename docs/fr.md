@@ -77,13 +77,15 @@ manque quelque chose à la liste, la carte le dit sous les passages.
 
 ### Si ETS ne répond plus
 
-Une lecture manquée ne change rien aux appareils. Après 3 lectures manquées de suite
-(ou 5 minutes), ils affichent 999 et une ligne vide (arrêts), `Inconnu` (lignes du
-SLR), jamais les derniers passages connus ; la ligne d'état et les widgets disent
-pourquoi. Un flux dont la date a plus de 10 minutes compte comme une lecture
-manquée. Un flux qu'ETS ne sert plus (HTTP 404 ou 410) ou refuse (401, 403) est
-signalé comme tel, et relu après 5 minutes, 10, 30, puis une fois par heure, jusqu'à
-son retour.
+Une lecture manquée ne change rien aux appareils. Après environ 3 minutes (3 lectures
+manquées de suite au moins), ils affichent 999 et une ligne vide (arrêts), `Inconnu`
+(lignes du SLR), jamais les derniers passages connus ; la ligne d'état et les widgets
+disent pourquoi. Une ligne perturbée ou rétablie entre-temps lance ses scènes à la
+première bonne lecture. Au-delà de 5 minutes, le déclencheur de passage n'annonce pas en
+retard les seuils franchis entre-temps. Un flux dont la date a plus de 10 minutes compte
+comme une lecture manquée. Un flux qu'ETS ne sert plus (HTTP 404 ou 410) ou refuse
+(401, 403) est signalé comme tel, et relu après 5 minutes, 10, 30, puis une fois par heure,
+jusqu'à son retour.
 
 ## Suivre d'autres arrêts (travail, école…)
 
@@ -185,7 +187,7 @@ ligne.
 | « Gladys n'a pas partagé la position de votre maison »                        | Réinstallez l'intégration et acceptez l'accès à la position, ou tapez des numéros d'arrêts.                                                                                                                              |
 | Rien dans l'onglet Découverte                                                 | Lisez le message de la page de configuration : il dit ce qui manque.                                                                                                                                                     |
 | « L'arrêt … n'est pas dans la liste des arrêts ETS »                          | Vérifiez le numéro sur le panneau. Un arrêt tout neuf arrive avec la prochaine version.                                                                                                                                  |
-| « ETS a retiré cet arrêt de ses horaires », « Arrêt retiré des horaires ETS » | Choisissez un autre arrêt avec **Chercher un arrêt**, ajoutez-le, puis supprimez l'ancien appareil.                                                                                                                      |
+| « ETS a retiré l'arrêt … de ses horaires », « Arrêt retiré des horaires ETS » | Choisissez un autre arrêt avec **Chercher un arrêt**, ajoutez-le, puis supprimez l'ancien appareil.                                                                                                                      |
 | « ETS a mal répondu ces derniers temps : prochain essai dans … »              | Rien à faire : l'intégration réessaie seule à ce moment ; les appareils affichent 999 / `Inconnu`.                                                                                                                       |
 | « (liste incomplète) », « Le service d'horaires (Transitous) ne répond pas »  | Rien à faire : les bus suivis restent affichés. Les horaires sont redemandés, de moins en moins souvent tant que la panne dure (toutes les 6 heures au plus long).                                                       |
 | « … n'est plus mis à jour depuis … min »                                      | Le flux d'ETS s'est arrêté : rien à faire, les appareils reviennent avec lui.                                                                                                                                            |

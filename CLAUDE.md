@@ -77,7 +77,7 @@ src/devices/suggestions.js    the stops and bike stations closest to the house
 src/devices/stop.js           one device per watched stop
 src/devices/lineStatus.js     the line status device
 src/devices/bikeStation.js    one device per watched bike station
-src/devices/outage.js         reads failing in a row: unknown states once, status line
+src/devices/outage.js         reads failing for 3 minutes: unknown states, status line
 src/devices/pollSchedule.js   drops the poll ticks inside the configured interval
 src/devices/stateCache.js     drops the states that did not move since the last read
 src/devices/publish.js        publishes only to the features the created device has

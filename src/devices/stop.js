@@ -280,13 +280,13 @@ export function createStopBlueprint(stop) {
 
     /**
      * Nothing known: the "no departure" sentinel, no route, and a summary
-     * saying the data is missing. Published once by an outage
-     * (src/devices/outage.js), so a "2 min" from before it is not left on
-     * screen.
+     * saying the data is missing, or the stop removed when that is why the last
+     * read failed. Published by an outage (src/devices/outage.js), so a "2 min"
+     * from before it is not left on screen.
      */
-    outageStates(gladys, config) {
+    outageStates(gladys, config, err) {
       const ids = gladys.externalIds(DEVICE_TYPE, platformId);
-      const summary = stopByCode(stop.id)?.retired ? REMOVED_STOP_SUMMARY : NO_DATA_SUMMARY;
+      const summary = err?.removedStop ? REMOVED_STOP_SUMMARY : NO_DATA_SUMMARY;
       const states = [
         {
           device_feature_external_id: ids.feature(SUMMARY_FEATURE),

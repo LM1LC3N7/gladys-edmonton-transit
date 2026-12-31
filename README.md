@@ -49,7 +49,7 @@ Requires Gladys **5.3.0** or later.
   said incomplete, and an empty one unknown, never "no departure". 999 means no
   departure, neither tracked nor scheduled, in the next 999 minutes.
 - **A feed withdrawn** (404, 410, a web page in its place) or refused: after 3 reads
-  or 5 minutes, the devices show "unknown" and the status line says the feed is
+  and 3 minutes, the devices show "unknown" and the status line says the feed is
   gone; it is read again after 5, 10, 30, then every 60 minutes.
 - **Line status**: the ETS GTFS-Realtime service alerts.
 

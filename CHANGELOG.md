@@ -10,6 +10,20 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- A short failure of ETS no longer empties the devices nor loses events. They show 999 or "Unknown" after
+  about 3 minutes, three failed reads in a row at least; it was after three failed reads, one minute when
+  the refresh interval is 30 seconds. "Departure approaching" and "Departure approaching (choice)" forget
+  the thresholds crossed meanwhile only after 5 minutes without a good read.
+- "Line status changed" starts, once, for a line that went down or came back while ETS was not answering,
+  or while its alerts were too old, at the first good read. Such an event was lost after three failed
+  reads, or as soon as the alerts were too old.
+- A device on a stop ETS removed: the status line gives the number of the stop, and still says what is
+  left to add, or why another device cannot be read.
+- "Stop removed from the ETS timetable" shows only when that is the cause, not during a failure of ETS or
+  of the timetable service.
+
 ## [0.1.7] - 2026-12-31
 
 ### Fixed

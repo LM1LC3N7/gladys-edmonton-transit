@@ -272,7 +272,7 @@
   {
     "name": "a rail station without a timetable is an empty board",
     "file": "src/api/board.js",
-    "from": "if (source === 'schedule' && timetable.error) throw timetable.error;",
+    "from": "if (source === 'schedule' && timetable.error && !removed) throw timetable.error;",
     "to": ""
   },
   {
@@ -2330,13 +2330,139 @@
   {
     "name": "a removed stop is an outage",
     "file": "src/api/board.js",
-    "from": "  if (removed) missing = STOP_REMOVED;\n  else if",
+    "from": "  if (removed) missing = stopRemoved(stop.id);\n  else if",
     "to": "  if"
   },
   {
     "name": "the summary of a removed stop",
     "file": "src/devices/stop.js",
-    "from": "stopByCode(stop.id)?.retired ? REMOVED_STOP_SUMMARY : NO_DATA_SUMMARY",
+    "from": "err?.removedStop ? REMOVED_STOP_SUMMARY : NO_DATA_SUMMARY",
     "to": "NO_DATA_SUMMARY"
+  },
+  {
+    "name": "three failures are an outage at once",
+    "file": "src/devices/outage.js",
+    "from": "entry.failures >= OUTAGE_AFTER_FAILURES && lasted",
+    "to": "entry.failures >= OUTAGE_AFTER_FAILURES || lasted"
+  },
+  {
+    "name": "three minutes are an outage without three failures",
+    "file": "src/devices/outage.js",
+    "from": "entry.failures >= OUTAGE_AFTER_FAILURES && lasted",
+    "to": "lasted"
+  },
+  {
+    "name": "an outage after a minute",
+    "file": "src/devices/outage.js",
+    "from": "OUTAGE_AFTER_MS = 170_000",
+    "to": "OUTAGE_AFTER_MS = 60_000"
+  },
+  {
+    "name": "an outage is always long",
+    "file": "src/devices/outage.js",
+    "from": "long: entry.inOutage && lasted >= LONG_FAILURE_MS",
+    "to": "long: entry.inOutage"
+  },
+  {
+    "name": "a long failure without an outage",
+    "file": "src/devices/outage.js",
+    "from": "long: entry.inOutage && lasted",
+    "to": "long: lasted"
+  },
+  {
+    "name": "the message of an earlier failure",
+    "file": "src/devices/outage.js",
+    "from": "  entry.userMessage = err?.userMessage;",
+    "to": "  entry.userMessage ??= err?.userMessage;"
+  },
+  {
+    "name": "the status line not told of a removed stop",
+    "file": "src/devices/outage.js",
+    "from": "if (entered || (entry.inOutage && other)) notify();",
+    "to": "if (entered) notify();"
+  },
+  {
+    "name": "the status line told at each failure",
+    "file": "src/devices/outage.js",
+    "from": "if (entered || (entry.inOutage && other)) notify();",
+    "to": "if (entry.inOutage) notify();"
+  },
+  {
+    "name": "a removed stop counted as down",
+    "file": "src/devices/outage.js",
+    "from": "const down = out.filter((key) => !failing.get(key).removedStop);",
+    "to": "const down = out;"
+  },
+  {
+    "name": "the unknown states published once only",
+    "file": "src/devices/index.js",
+    "from": "  if (!inOutage) return;",
+    "to": "  if (!entered) return;"
+  },
+  {
+    "name": "an outage forgets the lines",
+    "file": "src/devices/index.js",
+    "from": "if (long && blueprint.type === STOP_TYPE)",
+    "to": "if (long)"
+  },
+  {
+    "name": "a short outage forgets the approaches",
+    "file": "src/devices/index.js",
+    "from": "if (long && blueprint.type === STOP_TYPE)",
+    "to": "if (blueprint.type === STOP_TYPE)"
+  },
+  {
+    "name": "a long outage announces late",
+    "file": "src/devices/index.js",
+    "from": "if (long && blueprint.type === STOP_TYPE) forgetSceneReading(blueprint.key);",
+    "to": ""
+  },
+  {
+    "name": "the cause not given to the stop",
+    "file": "src/devices/index.js",
+    "from": "blueprint.outageStates(gladys, config, err)",
+    "to": "blueprint.outageStates(gladys, config)"
+  },
+  {
+    "name": "a stale alerts feed forgets the lines",
+    "file": "src/scenes/triggers.js",
+    "from": "blueprint.type === LINES_TYPE ? lastKnownLines(previous, reading) : reading",
+    "to": "reading"
+  },
+  {
+    "name": "a stop served again still said removed",
+    "file": "src/api/board.js",
+    "from": "    if (removed) throw new StopRemovedError(stop.id);\n",
+    "to": ""
+  },
+  {
+    "name": "one device on a removed stop, one down: connected",
+    "file": "src/status.js",
+    "from": "connected: !noneReads,",
+    "to": "connected: !all,"
+  },
+  {
+    "name": "only a removed stop: connected",
+    "file": "src/status.js",
+    "from": "const connected = outage.removedStops.length === 0 || !noneReads;",
+    "to": "const connected = true;"
+  },
+  {
+    "name": "a removed stop listed twice",
+    "file": "src/status.js",
+    "from": "[...new Set(outage.removedStops)]",
+    "to": "outage.removedStops"
+  },
+  {
+    "name": "a reused number not listed, its name kept",
+    "file": "scripts/update-stops.mjs",
+    "from": "? SAME_STOP_METERS : SAME_PLACE_METERS",
+    "to": "? Infinity : SAME_PLACE_METERS"
+  },
+  {
+    "name": "a reused number not listed, its name changed",
+    "file": "scripts/update-stops.mjs",
+    "from": "? SAME_STOP_METERS : SAME_PLACE_METERS",
+    "to": "? SAME_STOP_METERS : Infinity"
   }
 ]

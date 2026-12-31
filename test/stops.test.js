@@ -17,6 +17,7 @@ import {
   buildRoutes,
   buildStops,
   retiredKeys,
+  reusedKeys,
   parseCsv,
   routeLabel as gtfsRouteLabel,
   zipEntries,
@@ -226,6 +227,29 @@ test('a stop that keeps its code, name and place under a new stop_id is the same
     assert.deepEqual(entries[0], old, label);
     assert.ok(retired.includes('100'), label);
   }
+});
+
+test('a number given to another stop is listed, to check by hand', () => {
+  const header = 'stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station\n';
+  const known = [['100', 'Main / First', 45.1, -75.1, ['100'], ['100']]];
+  // A thousandth of a degree of latitude is 111 m.
+  for (const [line, expected] of [
+    ['100,100,Main & First,45.104,-75.1,,', []],
+    ['100,100,Main & First,45.105,-75.1,,', ['100']],
+    ['100,100,Elsewhere,45.1008,-75.1,,', []],
+    ['100,100,Elsewhere,45.101,-75.1,,', ['100']],
+    ['200,200,Another,45.2,-75.1,,', []],
+  ]) {
+    const { stops } = buildStops(parseCsv(header + line), (row) => row.stop_name, new Set(), {
+      stops: known,
+    });
+    assert.ok(
+      stops.some(([key]) => key === '100'),
+      'the key stays',
+    );
+    assert.deepEqual(reusedKeys(known, stops), expected, line);
+  }
+  assert.deepEqual(reusedKeys([], known), []);
 });
 
 test('a stop ETS removed is still known, and never proposed', () => {

@@ -73,12 +73,14 @@ from the list, the card says it under the departures.
 
 ### When ETS stops answering
 
-A failed read changes nothing on the devices. After 3 failed reads in a row (or 5
-minutes), they show 999 and an empty route (stops), `Unknown` (LRT lines), never the
-last known departures; the status line and the widgets say why. A feed dated more than
-10 minutes ago counts as a failed read. A feed ETS no longer serves (HTTP 404 or 410) or
-refuses (401, 403) is said as such, and read again after 5 minutes, 10, 30, then once an
-hour, until it comes back.
+A failed read changes nothing on the devices. After about 3 minutes (3 failed reads in a
+row at least), they show 999 and an empty route (stops), `Unknown` (LRT lines), never
+the last known departures; the status line and the widgets say why. A line that went
+down or came back meanwhile starts its scenes at the first good read. After more than 5
+minutes, "Departure approaching" does not announce late the thresholds crossed
+meanwhile. A feed dated more than 10 minutes ago counts as a failed read. A feed ETS no
+longer serves (HTTP 404 or 410) or refuses (401, 403) is said as such, and read again
+after 5 minutes, 10, 30, then once an hour, until it comes back.
 
 ## Watching other stops (work, school…)
 
@@ -166,20 +168,20 @@ about a single station, do not change the status of a line.
 
 ## Troubleshooting
 
-| Message or symptom                                                                    | What to do                                                                                                                                                                                 |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| "set the address of your house"                                                       | _Settings → Houses_: place the house on the map, then save the configuration of the integration again.                                                                                     |
-| "Gladys did not share the location of your house"                                     | Reinstall the integration and accept the location access, or type stop numbers.                                                                                                            |
-| Nothing in the Discover tab                                                           | Read the message of the configuration page: it says what is missing.                                                                                                                       |
-| "Stop … is not in the ETS stop list"                                                  | Check the number on the sign. A brand new stop comes with the next version of the integration.                                                                                             |
-| "ETS has removed this stop from its timetable", "Stop removed from the ETS timetable" | Choose another stop with **Find a stop**, add it, then delete the old device.                                                                                                              |
-| "ETS did not answer well lately: next try in …"                                       | Nothing to do: the integration tries again by itself at that time; the devices show 999 / `Unknown`.                                                                                       |
-| "(incomplete list)", "The timetable service (Transitous) is not answering"            | Nothing to do: the tracked buses still show. The timetable is asked again, ever less often while the failure lasts (6 hours apart at most).                                                |
-| "…has not been updated for … min"                                                     | The ETS feed has stopped: nothing to do, the devices come back with it.                                                                                                                    |
-| "The ETS open data feed is gone", "…refuses the feed"                                 | The City moved, withdrew or restricted its feed: watch the updates of this integration.                                                                                                    |
-| A stop stays at 999                                                                   | No departure in the next 16 hours, or a route filter matching no route of the stop.                                                                                                        |
-| The "Departure approaching" scene does not start                                      | The bus was not tracked live (**~**): use "Departure approaching (choice)" and choose "Also scheduled, not tracked". Or the **Route** is not written as on the board (`900X`, not `900x`). |
-| An LRT platform shows "~" times                                                       | Normal: ETS publishes no real time for the LRT, the timetable is shown.                                                                                                                    |
+| Message or symptom                                                                 | What to do                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| "set the address of your house"                                                    | _Settings → Houses_: place the house on the map, then save the configuration of the integration again.                                                                                     |
+| "Gladys did not share the location of your house"                                  | Reinstall the integration and accept the location access, or type stop numbers.                                                                                                            |
+| Nothing in the Discover tab                                                        | Read the message of the configuration page: it says what is missing.                                                                                                                       |
+| "Stop … is not in the ETS stop list"                                               | Check the number on the sign. A brand new stop comes with the next version of the integration.                                                                                             |
+| "ETS has removed stop … from its timetable", "Stop removed from the ETS timetable" | Choose another stop with **Find a stop**, add it, then delete the old device.                                                                                                              |
+| "ETS did not answer well lately: next try in …"                                    | Nothing to do: the integration tries again by itself at that time; the devices show 999 / `Unknown`.                                                                                       |
+| "(incomplete list)", "The timetable service (Transitous) is not answering"         | Nothing to do: the tracked buses still show. The timetable is asked again, ever less often while the failure lasts (6 hours apart at most).                                                |
+| "…has not been updated for … min"                                                  | The ETS feed has stopped: nothing to do, the devices come back with it.                                                                                                                    |
+| "The ETS open data feed is gone", "…refuses the feed"                              | The City moved, withdrew or restricted its feed: watch the updates of this integration.                                                                                                    |
+| A stop stays at 999                                                                | No departure in the next 16 hours, or a route filter matching no route of the stop.                                                                                                        |
+| The "Departure approaching" scene does not start                                   | The bus was not tracked live (**~**): use "Departure approaching (choice)" and choose "Also scheduled, not tracked". Or the **Route** is not written as on the board (`900X`, not `900x`). |
+| An LRT platform shows "~" times                                                    | Normal: ETS publishes no real time for the LRT, the timetable is shown.                                                                                                                    |
 
 ## Privacy, data and licences
 

@@ -87,17 +87,31 @@ export const TIMETABLE_MISSING = {
   },
 };
 
-/** The same for a stop the operator has removed (`retired` in the stop table). */
-export const STOP_REMOVED = {
+/**
+ * The same for a stop the operator has removed (`retired` in the stop table).
+ * @param {string} code the number on its sign
+ */
+export const stopRemoved = (code) => ({
   partial: {
     en: `Incomplete list: ${NETWORK.operator} has removed this stop from its timetable.`,
     fr: `Liste incomplète : ${NETWORK.operator} a retiré cet arrêt de ses horaires.`,
   },
   nothing: {
-    en: `${NETWORK.operator} has removed this stop from its timetable, and no tracked vehicle is coming. Choose another one with “Find a stop”, in the configuration.`,
-    fr: `${NETWORK.operator} a retiré cet arrêt de ses horaires, et aucun véhicule suivi n’arrive. Choisissez-en un autre avec « Chercher un arrêt », dans la configuration.`,
+    en: `${NETWORK.operator} has removed stop ${code} from its timetable, and no tracked vehicle is coming. Choose another one with “Find a stop”, in the configuration.`,
+    fr: `${NETWORK.operator} a retiré l’arrêt ${code} de ses horaires, et aucun véhicule suivi n’arrive. Choisissez-en un autre avec « Chercher un arrêt », dans la configuration.`,
   },
-};
+});
+
+/** Nothing is coming at a stop the operator has removed: no source is down. */
+export class StopRemovedError extends RealtimeApiError {
+  /** @param {string} code */
+  constructor(code) {
+    const userMessage = stopRemoved(code).nothing;
+    super(userMessage.en, { userMessage });
+    this.name = 'StopRemovedError';
+    this.removedStop = code;
+  }
+}
 
 /** The same when Transitous answers, without the service of today. */
 export const TIMETABLE_OUTDATED = {
@@ -630,7 +644,7 @@ export async function fetchBoard(
   const cutShort = timetable.failing && timetable.until < until;
   const few = ahead.filter((entry) => isFor(stop, entry)).length < FEW_DEPARTURES;
   let missing = null;
-  if (removed) missing = STOP_REMOVED;
+  if (removed) missing = stopRemoved(stop.id);
   else if (timetable.error || (cutShort && few)) missing = TIMETABLE_MISSING;
   else {
     const quiet = quietPeriodAt(nowSeconds, feed.runs);
@@ -641,6 +655,7 @@ export async function fetchBoard(
     else if (unknownRoutes > 0) missing = ROUTES_MISSING;
   }
   if (missing && departures.length === 0) {
+    if (removed) throw new StopRemovedError(stop.id);
     throw new RealtimeApiError(`Stop ${stopPlatformId(stop)}: ${missing.nothing.en}`, {
       userMessage: missing.nothing,
     });

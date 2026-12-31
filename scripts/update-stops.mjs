@@ -143,6 +143,27 @@ const isStation = (row) => row.location_type === '1';
 
 /** A stop that keeps its code and its name within this distance is the same stop. */
 const SAME_PLACE_METERS = 100;
+/** With its stop_id and its name, it may have crossed a junction. */
+const SAME_STOP_METERS = 500;
+
+/**
+ * The keys whose number the GTFS now gives to what looks like another stop: moved too
+ * far, less far with another name. Their devices read the new one, which nothing but
+ * this list says.
+ * @param {(string | number | string[])[][]} known the table in place
+ * @param {(string | number | string[])[][]} stops the new one (`buildStops`)
+ * @returns {string[]}
+ */
+export function reusedKeys(known, stops) {
+  const fresh = new Map(stops.map((stop) => [stop[0], stop]));
+  return known
+    .filter(([key, name, lat, lon]) => {
+      const [, newName, newLat, newLon] = fresh.get(key);
+      const moved = distanceMeters({ lat, lon }, { lat: newLat, lon: newLon });
+      return moved > (fold(name) === fold(newName) ? SAME_STOP_METERS : SAME_PLACE_METERS);
+    })
+    .map(([key]) => key);
+}
 
 /**
  * The keys of the stops the GTFS has no more, none of their stop_ids being in it.
@@ -527,6 +548,10 @@ async function main() {
     'gtfs/quiet.json',
     `${JSON.stringify({ generated, source: url, terms: NETWORK.gtfs.termsUrl, ...quiet }, null, 1)}\n`,
   );
+  const reused = reusedKeys(known?.stops ?? [], stops);
+  if (reused.length > 0) {
+    console.log(`To check by hand, another stop there now: ${reused.join(', ')}`);
+  }
   if (retired.length > 0) {
     console.log(`Kept, though not in the GTFS any more: ${retired.join(', ')}`);
   }

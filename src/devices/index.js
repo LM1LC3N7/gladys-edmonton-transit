@@ -191,11 +191,13 @@ export async function pollDevice(gladys, device, config) {
 }
 
 /**
- * Count a failed read and, when it starts an outage (src/devices/outage.js),
- * publish the "unknown" states of the device once: the last countdown or line
- * status must not stay on screen as if it were current. The scene memory of
- * the device is dropped too, so no event compares a reading from before the
- * hole with one after it. Never throws: the caller rethrows the read error.
+ * Count a failed read and, once the device is in outage (src/devices/outage.js),
+ * publish its "unknown" states: the last countdown or line status must not stay on
+ * screen as if it were current. Every failed read of the outage says it again, for
+ * its cause may change; the state cache keeps the unchanged ones. A long outage
+ * drops the approaches a stop was following, so a bus is not announced minutes
+ * late. The status of the lines is kept: one that changed meanwhile is still news at
+ * the next good read. Never throws: the caller rethrows the read error.
  *
  * @param {object} gladys
  * @param {object} blueprint
@@ -203,13 +205,15 @@ export async function pollDevice(gladys, device, config) {
  * @param {Error} err
  */
 async function publishOutage(gladys, blueprint, config, err) {
-  const { entered } = recordReadFailure(blueprint.key, err);
-  if (!entered) return;
-  logger.warn(`${blueprint.key}: no good read for a while, its values are published as unknown`);
-  forgetSceneReading(blueprint.key);
+  const { entered, inOutage, long } = recordReadFailure(blueprint.key, err);
+  if (!inOutage) return;
+  if (entered) {
+    logger.warn(`${blueprint.key}: no good read for a while, its values are published as unknown`);
+  }
+  if (long && blueprint.type === STOP_TYPE) forgetSceneReading(blueprint.key);
   if (typeof blueprint.outageStates !== 'function') return;
   try {
-    const updates = changedStates(blueprint.outageStates(gladys, config));
+    const updates = changedStates(blueprint.outageStates(gladys, config, err));
     if (updates.length > 0) {
       await publishDeviceStates(gladys, blueprint.deviceExternalId(gladys), updates);
     }

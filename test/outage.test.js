@@ -5,7 +5,7 @@
 // values (review r1, I1 and I2).
 // -----------------------------------------------------------------------------
 
-import { test, beforeEach, afterEach } from 'node:test';
+import { test, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFakeGladys } from './helpers/fakeGladys.js';
 import { restoreFetch, stubFetch } from './helpers/stubFetch.js';
@@ -18,14 +18,14 @@ import { clearStateCache } from '../src/devices/stateCache.js';
 import { clearReadings } from '../src/devices/readings.js';
 import {
   clearOutages,
-  OUTAGE_AFTER_FAILURES,
+  LONG_FAILURE_MS,
   OUTAGE_AFTER_MS,
+  outageOf,
   recordReadFailure,
   recordReadSuccess,
   setOutageListener,
 } from '../src/devices/outage.js';
 import {
-  createStopBlueprint,
   NO_DATA_SUMMARY,
   NO_DEPARTURE_MINUTES,
   REMOVED_STOP_SUMMARY,
@@ -34,6 +34,8 @@ import { clearSceneMemory } from '../src/scenes/triggers.js';
 import { clearRealtimeCache, STALE_FEED_SECONDS } from '../src/api/realtime.js';
 import { GtfsRealtimeDecodeError } from '../src/api/gtfsRealtime.js';
 import { clearPauses } from '../src/api/http.js';
+import { clearBoardMemory, stopRemoved } from '../src/api/board.js';
+import { clearTransitousCache } from '../src/api/transitous.js';
 import { fetchLineStatus, LINE_STATUS } from '../src/api/lines.js';
 import { describeStatus } from '../src/status.js';
 import { NETWORK } from '../src/network.js';
@@ -61,15 +63,24 @@ function createdGladys() {
   return gladys;
 }
 
+const lineEventsOf = (gladys) => gladys.sceneEvents.map(({ data }) => `${data.line} ${data.event}`);
 const lastText = (gladys, feature) =>
   gladys.published.filter((entry) => entry.featureExternalId === feature).at(-1)?.text;
 const lastState = (gladys, feature) =>
   gladys.published.filter((entry) => entry.featureExternalId === feature).at(-1)?.state;
 
-/** Poll a device as if its interval had elapsed. */
-async function poll(gladys, externalId) {
+const MINUTE = 60_000;
+/** The failures, a minute apart, that make an outage: the last one is 3 minutes after the first. */
+const OUTAGE_POLLS = 4;
+/** The monotonic clock, which moves by a minute at each poll. */
+let polls = 0;
+const realNow = performance.now.bind(performance);
+
+/** Poll a device a minute later, its interval elapsed. */
+async function poll(gladys, externalId, settings = config) {
+  polls += 1;
   clearPollSchedule();
-  return pollDevice(gladys, { external_id: externalId }, config).then(
+  return pollDevice(gladys, { external_id: externalId }, settings).then(
     () => 'ok',
     (err) => err,
   );
@@ -82,22 +93,99 @@ beforeEach(() => {
   clearSceneMemory();
   clearRealtimeCache();
   clearOutages();
+  clearTransitousCache();
+  clearBoardMemory();
   setOutageListener(null);
+  mock.method(performance, 'now', () => realNow() + polls * MINUTE);
 });
 afterEach(() => {
+  mock.restoreAll();
   restoreFetch();
   setOutageListener(null);
 });
 
-test('the summary of a stop ETS removed says it, not "no data right now"', () => {
-  const summary = (id, language) =>
-    createStopBlueprint({ id, routes: [], name: null }).outageStates(createFakeGladys(), {
-      language,
-      max_departures: 1,
-    })[0].text;
-  assert.equal(summary('1212', 'fr'), REMOVED_STOP_SUMMARY.fr);
-  assert.equal(summary('1212', 'en'), REMOVED_STOP_SUMMARY.en);
-  assert.equal(summary('1321', 'fr'), NO_DATA_SUMMARY.fr);
+test('a removed stop: the devices and the status line say so, unless its source is down', async () => {
+  const id = 'transit-stop:1212';
+  const removed = normalizeConfig({ stops: '1212, 1321', language: 'fr', max_departures: 1 });
+  const gladys = createdGladys();
+  const [, other] = gladys.devices;
+  const device = {
+    external_id: id,
+    name: 'Old stop',
+    params: [
+      { name: 'stop_code', value: '1212' },
+      { name: 'routes', value: '' },
+    ],
+  };
+  gladys.devices = [device];
+  let reports = 0;
+  setOutageListener(() => {
+    reports += 1;
+  });
+  const now = Math.floor(Date.now() / 1000);
+  const gone = { status: 404, body: 'stop_found=false' };
+  const open = { [TRIPS]: encodeFeed({ timestamp: now }), '/v5/stoptimes': gone };
+  const summary = () => lastText(gladys, `${id}:departures`);
+  const status = () => describeStatus(gladys, removed);
+
+  // The real-time feed is down: that is the cause, for a removed stop too.
+  stubFetch({ ...open, [TRIPS]: { status: 503, body: 'down' } });
+  for (let i = 0; i < OUTAGE_POLLS; i += 1) await poll(gladys, id, removed);
+  assert.equal(summary(), NO_DATA_SUMMARY.fr);
+  assert.doesNotMatch(status().message.fr, /1212|Prêt/);
+  assert.equal(reports, 1);
+
+  // It answers again: nothing is down, the stop is no more.
+  stubFetch(open);
+  clearRealtimeCache();
+  clearTransitousCache();
+  const err = await poll(gladys, id, removed);
+  assert.deepEqual(err.userMessage, stopRemoved('1212').nothing);
+  assert.match(err.userMessage.en, /removed stop 1212 from/);
+  assert.match(err.userMessage.fr, /retiré l’arrêt 1212 de/);
+  assert.equal(summary(), REMOVED_STOP_SUMMARY.fr);
+  assert.equal(reports, 2, 'the status line is told of the new cause');
+  await poll(gladys, id, removed);
+  assert.equal(reports, 2);
+
+  // What is left to add still shows, with the number of the stop.
+  assert.equal(status().connected, false);
+  assert.match(
+    status().message.en,
+    /^Ready: 1 stop and the lines to add\..* removed stop 1212 from/,
+  );
+  assert.match(status().message.fr, /^Prêt : 1 arrêt et les lignes à .* retiré l’arrêt 1212 de/);
+  // Everything added, and another device reads.
+  gladys.devices = [device, other, createdGladys().devices[0]];
+  assert.equal(status().connected, true);
+  assert.match(status().message.en, /^Connected\..* removed stop 1212 from/);
+  assert.match(status().message.fr, /^Connecté\..* retiré l’arrêt 1212 de/);
+
+  // Another device down: its cause first, then the removed stop.
+  const down = { userMessage: { en: 'Down.', fr: 'En panne.' } };
+  for (const at of [0, 1, OUTAGE_AFTER_MS]) recordReadFailure(STOP_ID, down, at);
+  assert.equal(status().connected, true);
+  assert.match(status().message.en, /^Down\. 1 device\(s\) show .* removed stop 1212 from/);
+  assert.match(status().message.fr, /^En panne\. 1 appareil\(s\) .* retiré l’arrêt 1212 de/);
+  gladys.devices = [device, other];
+  assert.equal(status().connected, false, 'one down, one removed: nothing reads');
+  // Two removed stops, one of them on two devices.
+  recordReadSuccess(STOP_ID);
+  for (const at of [0, 1, OUTAGE_AFTER_MS]) recordReadFailure(STOP_ID, { removedStop: '1404' }, at);
+  assert.match(status().message.en, /removed stops 1212, 1404 from/);
+  assert.match(status().message.fr, /retiré les arrêts 1212, 1404 de/);
+  recordReadSuccess(STOP_ID);
+  for (const at of [0, 1, OUTAGE_AFTER_MS]) recordReadFailure(STOP_ID, { removedStop: '1212' }, at);
+  assert.match(status().message.en, /removed stop 1212 from/);
+
+  // Served again under its number, then the feed fails: "removed" would be false.
+  recordReadSuccess(STOP_ID);
+  recordReadSuccess(id);
+  stubFetch({ ...open, [TRIPS]: { status: 503, body: 'down' } });
+  clearRealtimeCache();
+  for (let i = 0; i < OUTAGE_POLLS; i += 1) await poll(gladys, id, removed);
+  assert.equal(summary(), NO_DATA_SUMMARY.fr);
+  assert.deepEqual(outageOf([id]).removedStops, []);
 });
 
 // --- I1: an alerts feed that says nothing is not "Normal" ---------------------
@@ -149,7 +237,7 @@ test('disrupted, then an empty body: no "Normal" published, no "restored" scene'
   assert.deepEqual(gladys.sceneEvents, []);
 });
 
-test('disrupted, then a stale feed: "Inconnu" published, no "restored" scene after it', async () => {
+test('disrupted, then a stale feed: "Inconnu" published, "restored" once at the next good read', async () => {
   const gladys = createdGladys();
   const blue = `${LINES_ID}:line_capital_status`;
   stubFetch({ [ALERTS]: alertsFeed([lineAlert('capital')]) });
@@ -161,32 +249,51 @@ test('disrupted, then a stale feed: "Inconnu" published, no "restored" scene aft
   assert.equal(await poll(gladys, LINES_ID), 'ok');
   assert.equal(lastText(gladys, blue), 'Inconnu');
 
-  // Back to a fresh feed without the alert: the hole hides when it ended.
+  // Back to a fresh feed without the alert: the line did come back meanwhile.
   restoreFetch();
   stubFetch({ [ALERTS]: alertsFeed([]) });
-  await poll(gladys, LINES_ID);
-  assert.equal(lastText(gladys, blue), 'Normal');
   assert.deepEqual(gladys.sceneEvents, []);
+  for (let i = 0; i < 3; i += 1) await poll(gladys, LINES_ID);
+  assert.equal(lastText(gladys, blue), 'Normal');
+  assert.deepEqual(lineEventsOf(gladys), ['capital restored']);
 });
 
 // --- I2: a source that keeps failing -------------------------------------------
 
-test('an outage starts at the third failure in a row, or 5 minutes after the first', () => {
-  assert.equal(OUTAGE_AFTER_FAILURES, 3);
-  assert.deepEqual(recordReadFailure('a', null, 0), { entered: false, inOutage: false });
-  assert.deepEqual(recordReadFailure('a', null, 1), { entered: false, inOutage: false });
-  assert.deepEqual(recordReadFailure('a', null, 2), { entered: true, inOutage: true });
-  assert.deepEqual(recordReadFailure('a', null, 3), { entered: false, inOutage: true });
+test('an outage takes three failures in a row, and three minutes since the first', () => {
+  const failure = (key, now) => recordReadFailure(key, null, now);
+  const no = { entered: false, inOutage: false, long: false };
+  // Every 30 seconds: a hole of a minute and a half, or of three, is not one.
+  for (let now = 0; now < 180_000; now += 30_000) assert.deepEqual(failure('a', now), no);
+  assert.deepEqual(failure('a', 180_000), { entered: true, inOutage: true, long: false });
+  const later = { entered: false, inOutage: true };
+  assert.deepEqual(failure('a', LONG_FAILURE_MS - 1), { ...later, long: false });
+  assert.deepEqual(failure('a', LONG_FAILURE_MS), { ...later, long: true });
 
-  recordReadFailure('b', null, 0);
-  assert.equal(recordReadFailure('b', null, OUTAGE_AFTER_MS - 1).entered, false);
-  recordReadSuccess('b');
-  recordReadFailure('b', null, OUTAGE_AFTER_MS);
-  // A success in between starts the count again.
-  assert.equal(recordReadFailure('b', null, OUTAGE_AFTER_MS + 1).inOutage, false);
+  // Two failures are not one, however far apart: the third is.
+  failure('b', 0);
+  assert.deepEqual(failure('b', LONG_FAILURE_MS), no);
+  assert.equal(failure('b', LONG_FAILURE_MS + 1).entered, true);
 
-  recordReadFailure('c', null, 0);
-  assert.equal(recordReadFailure('c', null, OUTAGE_AFTER_MS).entered, true);
+  // A tick may be a little early, and a good read starts the count again.
+  for (const now of [0, 1]) failure('c', now);
+  assert.equal(failure('c', OUTAGE_AFTER_MS - 1).inOutage, false);
+  assert.equal(recordReadSuccess('c'), false);
+  for (const now of [0, 1]) failure('c', OUTAGE_AFTER_MS + now);
+  assert.equal(failure('c', 2 * OUTAGE_AFTER_MS - 1).inOutage, false);
+  assert.equal(failure('c', 2 * OUTAGE_AFTER_MS).entered, true);
+  assert.equal(recordReadSuccess('c'), true);
+});
+
+test('an outage is explained by its last failure, not by an earlier one', () => {
+  const paused = { en: 'Paused.', fr: 'En pause.' };
+  const refused = { en: 'Refused.', fr: 'Refusé.' };
+  recordReadFailure('a', { userMessage: paused }, 0);
+  recordReadFailure('a', { userMessage: paused }, 1);
+  recordReadFailure('a', { userMessage: refused }, OUTAGE_AFTER_MS);
+  assert.deepEqual(outageOf(['a']), { keys: ['a'], removedStops: [], userMessage: refused });
+  recordReadFailure('a', new Error('HTTP 500'), OUTAGE_AFTER_MS + 1);
+  assert.equal(outageOf(['a']).userMessage, undefined);
 });
 
 test('a stop whose feed keeps failing shows 999, no route and "no data", then recovers', async () => {
@@ -215,15 +322,14 @@ test('a stop whose feed keeps failing shows 999, no route and "no data", then re
   restoreFetch();
   const calls = stubFetch({ [TRIPS]: { status: 503, body: 'down' } });
   clearRealtimeCache();
-  // Two failures: the last values stand (one timeout must not blank a board).
-  await poll(gladys, STOP_ID);
-  await poll(gladys, STOP_ID);
+  // Two minutes: the last values stand (one timeout must not blank a board).
+  for (let i = 1; i < OUTAGE_POLLS; i += 1) await poll(gladys, STOP_ID);
   assert.equal(lastState(gladys, `${STOP_ID}:departure_1`), 2);
   assert.equal(reports, 0);
-  // The third: unknown everywhere, and the status line told.
+  // Three: unknown everywhere, and the status line told.
   const err = await poll(gladys, STOP_ID);
   assert.ok(err instanceof Error);
-  assert.equal(calls.length, 1, 'the paused source is not asked again');
+  assert.equal(calls.length, 3, 'the paused source is not asked each time');
   assert.equal(lastState(gladys, `${STOP_ID}:departure_1`), NO_DEPARTURE_MINUTES);
   assert.equal(lastState(gladys, `${STOP_ID}:departure_2`), NO_DEPARTURE_MINUTES);
   assert.equal(lastText(gladys, `${STOP_ID}:departure_1_route`), '');
@@ -252,7 +358,7 @@ test('a stop whose feed keeps failing shows 999, no route and "no data", then re
 test('every created device in outage: the integration is not "connected"', async () => {
   const gladys = createdGladys();
   stubFetch({ [TRIPS]: { status: 503, body: 'down' }, [ALERTS]: { status: 503, body: 'down' } });
-  for (let i = 0; i < OUTAGE_AFTER_FAILURES; i += 1) {
+  for (let i = 0; i < OUTAGE_POLLS; i += 1) {
     await poll(gladys, STOP_ID);
     await poll(gladys, LINES_ID);
   }
@@ -263,19 +369,71 @@ test('every created device in outage: the integration is not "connected"', async
   assert.match(status.message.en, /Every device shows/);
 });
 
-test('a line outage drops the scene memory: no event across the hole', async () => {
-  const gladys = createdGladys();
-  stubFetch({ [ALERTS]: alertsFeed([lineAlert('capital')]) });
-  await poll(gladys, LINES_ID);
-  restoreFetch();
-  stubFetch({ [ALERTS]: { status: 503, body: 'down' } });
-  for (let i = 0; i < OUTAGE_AFTER_FAILURES; i += 1) await poll(gladys, LINES_ID);
-  restoreFetch();
-  stubFetch({ [ALERTS]: alertsFeed([]) });
-  clearPauses();
-  assert.equal(await poll(gladys, LINES_ID), 'ok');
-  assert.equal(lastText(gladys, `${LINES_ID}:line_capital_status`), 'Normal');
-  assert.deepEqual(gladys.sceneEvents, []);
+test('a line that changes during an outage is announced once, at the first good read', async () => {
+  const disrupted = alertsFeed([lineAlert('capital')]);
+  const normal = alertsFeed([]);
+  for (const [before, after, expected] of [
+    [normal, disrupted, ['capital disrupted']],
+    [disrupted, normal, ['capital restored']],
+    [disrupted, disrupted, []],
+    [normal, normal, []],
+  ]) {
+    for (const failures of [OUTAGE_POLLS, 30]) {
+      clearSceneMemory();
+      clearOutages();
+      clearStateCache();
+      const gladys = createdGladys();
+      stubFetch({ [ALERTS]: before });
+      await poll(gladys, LINES_ID);
+      stubFetch({ [ALERTS]: { status: 503, body: 'down' } });
+      for (let i = 0; i < failures; i += 1) await poll(gladys, LINES_ID);
+      assert.equal(lastText(gladys, `${LINES_ID}:line_capital_status`), 'Inconnu');
+      stubFetch({ [ALERTS]: after });
+      for (let i = 0; i < 3; i += 1) assert.equal(await poll(gladys, LINES_ID), 'ok');
+      assert.deepEqual(lineEventsOf(gladys), expected);
+    }
+  }
+});
+
+test('a hole of 5 minutes loses no approach, a longer one announces none late', async () => {
+  // A bus due in 12 minutes, then 4 after the hole: 10 and 5 are crossed in it.
+  const at = (minutes) => {
+    const now = Math.floor(Date.now() / 1000);
+    return encodeFeed({
+      timestamp: now,
+      entities: [
+        {
+          tripUpdate: {
+            trip: { tripId: 'T1', routeId: '523' },
+            stopTimeUpdates: [{ stopId: '1321', departure: { time: now + minutes * 60 + 5 } }],
+          },
+        },
+      ],
+    });
+  };
+  for (const [failures, expected] of [
+    [3, ['5', '10', '3']],
+    [5, ['5', '10', '3']],
+    [6, ['3']],
+  ]) {
+    clearSceneMemory();
+    clearOutages();
+    const gladys = createdGladys();
+    const read = (body) => {
+      clearRealtimeCache();
+      stubFetch({ [TRIPS]: body });
+      return poll(gladys, STOP_ID);
+    };
+    await read(at(12));
+    for (let i = 0; i < failures; i += 1) await read({ status: 503, body: 'down' });
+    await read(at(4));
+    await read(at(3));
+    const live = gladys.sceneEvents.filter(({ data }) => data.tracking === 'live');
+    assert.deepEqual(
+      live.map(({ data }) => data.threshold),
+      expected,
+    );
+  }
 });
 
 // --- A frozen TripUpdates feed is an outage, not a board (from the HSR) -------
@@ -300,8 +458,8 @@ test('a TripUpdates feed frozen for hours, or undated, is never shown as "in 5 m
   assert.equal(lastState(gladys, `${STOP_ID}:departure_1`), 5);
   const published = gladys.published.length;
 
-  // Six hours old, its bus still "in 5 min": refused at every read, and the
-  // third makes the outage visible.
+  // Six hours old, its bus still "in 5 min": refused at every read, and three
+  // minutes of it make the outage visible.
   for (const [label, feed] of [
     ['frozen', tripsAt(now - 6 * 3600)],
     ['just past the limit', tripsAt(now - STALE_FEED_SECONDS - 60)],
@@ -321,8 +479,7 @@ test('a TripUpdates feed frozen for hours, or undated, is never shown as "in 5 m
       assert.equal(gladys.published.length, published, 'nothing published from it');
       assert.match(first.userMessage.fr, /plus mis à jour depuis 360 min/);
     }
-    await poll(gladys, STOP_ID);
-    await poll(gladys, STOP_ID);
+    for (let i = 1; i < OUTAGE_POLLS; i += 1) await poll(gladys, STOP_ID);
     assert.equal(lastState(gladys, `${STOP_ID}:departure_1`), NO_DEPARTURE_MINUTES, label);
     assert.equal(lastText(gladys, `${STOP_ID}:departures`), NO_DATA_SUMMARY.fr, label);
   }
@@ -377,8 +534,7 @@ test('a withdrawn TripUpdates feed (404, 410, empty) shows the outage, never old
       assert.match(first.userMessage.en, /feed is gone \(withdrawn or moved\)/, label);
       assert.match(first.userMessage.fr, /a disparu \(retiré ou déplacé\)/, label);
     }
-    await poll(gladys, STOP_ID);
-    await poll(gladys, STOP_ID);
+    for (let i = 1; i < OUTAGE_POLLS; i += 1) await poll(gladys, STOP_ID);
     assert.equal(lastState(gladys, `${STOP_ID}:departure_1`), NO_DEPARTURE_MINUTES, label);
     assert.equal(lastText(gladys, `${STOP_ID}:departure_1_route`), '', label);
     assert.equal(lastText(gladys, `${STOP_ID}:departures`), NO_DATA_SUMMARY.fr, label);
@@ -393,7 +549,7 @@ test('a withdrawn alerts feed makes every line unknown, never "Normal"', async (
   assert.equal(lastText(gladys, `${LINES_ID}:line_capital_status`), 'Normal');
   restoreFetch();
   stubFetch({ [ALERTS]: { status: 410, body: 'Gone' } });
-  for (let i = 0; i < OUTAGE_AFTER_FAILURES; i += 1) await poll(gladys, LINES_ID);
+  for (let i = 0; i < OUTAGE_POLLS; i += 1) await poll(gladys, LINES_ID);
   for (const line of NETWORK.lines) {
     assert.equal(lastText(gladys, `${LINES_ID}:line_${line.id}_status`), 'Inconnu', line.id);
     assert.equal(lastText(gladys, `${LINES_ID}:line_${line.id}_message`), '', line.id);

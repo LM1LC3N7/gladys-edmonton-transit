@@ -73,6 +73,20 @@ const NOTHING_YET = {
   },
 };
 
+/**
+ * What to do about the stops the operator has removed, after the rest of the line.
+ * @param {string[]} codes
+ */
+function removedNotice(codes) {
+  if (codes.length === 0) return { en: '', fr: '' };
+  const several = codes.length > 1;
+  const list = codes.join(', ');
+  return {
+    en: ` ${NETWORK.operator} has removed ${several ? 'stops' : 'stop'} ${list} from its timetable: choose another one with “Find a stop”, then delete the old device.`,
+    fr: ` ${NETWORK.operator} a retiré ${several ? 'les arrêts' : 'l’arrêt'} ${list} de ses horaires : choisissez-en un autre avec « Chercher un arrêt », puis supprimez l’ancien appareil.`,
+  };
+}
+
 // The lookups that failed for a reason the user can fix.
 const LOOKUP_PROBLEMS = new Set(['no_location', 'no_house', 'failed']);
 
@@ -132,6 +146,8 @@ export function describeStatus(gladys, config) {
     .filter((blueprint) => created.has(blueprint.deviceExternalId(gladys)))
     .map((blueprint) => blueprint.key);
   const outage = outageOf(createdKeys);
+  const noneReads = outage.keys.length + outage.removedStops.length === createdKeys.length;
+  const removed = removedNotice([...new Set(outage.removedStops)]);
   if (outage.keys.length > 0) {
     const why = outage.userMessage ?? {
       en: `${NETWORK.operator} is not answering right now.`,
@@ -139,13 +155,16 @@ export function describeStatus(gladys, config) {
     };
     const all = outage.keys.length === createdKeys.length;
     return {
-      connected: !all,
+      connected: !noneReads,
       message: {
-        en: `${why.en} ${all ? 'Every device shows' : `${outage.keys.length} device(s) show`} “Unknown” or 999 until the next good read.`,
-        fr: `${why.fr} ${all ? 'Tous les appareils affichent' : `${outage.keys.length} appareil(s) affiche(nt)`} « Inconnu » ou 999 jusqu’à la prochaine bonne lecture.`,
+        en: `${why.en} ${all ? 'Every device shows' : `${outage.keys.length} device(s) show`} “Unknown” or 999 until the next good read.${removed.en}`,
+        fr: `${why.fr} ${all ? 'Tous les appareils affichent' : `${outage.keys.length} appareil(s) affiche(nt)`} « Inconnu » ou 999 jusqu’à la prochaine bonne lecture.${removed.fr}`,
       },
     };
   }
+
+  // Every device on a removed stop: nothing is read, though nothing is down.
+  const connected = outage.removedStops.length === 0 || !noneReads;
 
   if (waiting.length > 0) {
     const what = inventory({
@@ -154,10 +173,10 @@ export function describeStatus(gladys, config) {
       lines: count(waiting, LINES_TYPE) > 0,
     });
     return {
-      connected: true,
+      connected,
       message: {
-        en: `Ready: ${what.en} to add. Open the “Discover” tab of this integration and press “Add”.${keyHint.en}${houseHint.en}`,
-        fr: `Prêt : ${what.fr} à ajouter. Ouvrez l’onglet « Découverte » de cette intégration et cliquez sur « Ajouter ».${keyHint.fr}${houseHint.fr}`,
+        en: `Ready: ${what.en} to add. Open the “Discover” tab of this integration and press “Add”.${removed.en}${keyHint.en}${houseHint.en}`,
+        fr: `Prêt : ${what.fr} à ajouter. Ouvrez l’onglet « Découverte » de cette intégration et cliquez sur « Ajouter ».${removed.fr}${keyHint.fr}${houseHint.fr}`,
       },
     };
   }
@@ -175,10 +194,10 @@ export function describeStatus(gladys, config) {
       }
     : { en: '.', fr: '.' };
   return {
-    connected: true,
+    connected,
     message: {
-      en: `Connected. Watching ${what.en}${quota.en}${keyHint.en}${houseHint.en}`,
-      fr: `Connecté. Surveille ${what.fr}${quota.fr}${keyHint.fr}${houseHint.fr}`,
+      en: `Connected. Watching ${what.en}${quota.en}${removed.en}${keyHint.en}${houseHint.en}`,
+      fr: `Connecté. Surveille ${what.fr}${quota.fr}${removed.fr}${keyHint.fr}${houseHint.fr}`,
     },
   };
 }

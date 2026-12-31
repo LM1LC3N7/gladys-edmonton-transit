@@ -87,6 +87,18 @@ export const TIMETABLE_MISSING = {
   },
 };
 
+/** The same for a stop the operator has removed (`retired` in the stop table). */
+export const STOP_REMOVED = {
+  partial: {
+    en: `Incomplete list: ${NETWORK.operator} has removed this stop from its timetable.`,
+    fr: `Liste incomplète : ${NETWORK.operator} a retiré cet arrêt de ses horaires.`,
+  },
+  nothing: {
+    en: `${NETWORK.operator} has removed this stop from its timetable, and no tracked vehicle is coming. Choose another one with “Find a stop”, in the configuration.`,
+    fr: `${NETWORK.operator} a retiré cet arrêt de ses horaires, et aucun véhicule suivi n’arrive. Choisissez-en un autre avec « Chercher un arrêt », dans la configuration.`,
+  },
+};
+
 /** The same when Transitous answers, without the service of today. */
 export const TIMETABLE_OUTDATED = {
   partial: {
@@ -603,7 +615,9 @@ export async function fetchBoard(
   const feed =
     source === 'schedule' ? NO_FEED : await fetchFeed(config, stop, { now, mono, stops });
   const timetable = await timetableRead;
-  if (source === 'schedule' && timetable.error) throw timetable.error;
+  // Unknown to Transitous too: not an outage, the stop is no more.
+  const removed = timetable.error?.status === 404 && Boolean(stopByCode(stop.id)?.retired);
+  if (source === 'schedule' && timetable.error && !removed) throw timetable.error;
 
   const nowSeconds = Math.floor(now / 1000);
   const until = nowSeconds + BOARD_MINUTES * 60;
@@ -616,7 +630,8 @@ export async function fetchBoard(
   const cutShort = timetable.failing && timetable.until < until;
   const few = ahead.filter((entry) => isFor(stop, entry)).length < FEW_DEPARTURES;
   let missing = null;
-  if (timetable.error || (cutShort && few)) missing = TIMETABLE_MISSING;
+  if (removed) missing = STOP_REMOVED;
+  else if (timetable.error || (cutShort && few)) missing = TIMETABLE_MISSING;
   else {
     const quiet = quietPeriodAt(nowSeconds, feed.runs);
     const covered = ahead.length > 0 || (await timetableCovers(until, { ...clock, quiet }));

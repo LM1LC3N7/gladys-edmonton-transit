@@ -14,8 +14,9 @@
 // from the table is reported to the user as unknown). The key of a stop is the id
 // of the devices of the users: a stop already in the table keeps it, whatever the
 // operator does of its code (another network gave new ones to nearly all its stops
-// in one GTFS), and stays when the GTFS has it no more. A platform added to a station
-// joins it.
+// in one GTFS), and stays when the GTFS has it no more (`retired`: known, never
+// proposed). A platform added to a station joins it.
+// `npm run update-stops -- <file.zip>` reads an archive already downloaded.
 //
 // No dependency: the archive is read with a minimal ZIP reader (central
 // directory + raw inflate, both in node:zlib's reach) and a CSV parser that
@@ -26,6 +27,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { NETWORK } from '../src/network.js';
 import { USER_AGENT } from '../src/api/http.js';
+import { distanceMeters, fold } from '../src/api/stops.js';
 
 /**
  * The files of a ZIP archive, by name, read on demand.
@@ -139,6 +141,20 @@ const ownId = (id) => id.replace(/_merged_\d+$/, '');
 const isStop = (row) => ['', '0'].includes(row.location_type ?? '');
 const isStation = (row) => row.location_type === '1';
 
+/** A stop that keeps its code and its name within this distance is the same stop. */
+const SAME_PLACE_METERS = 100;
+
+/**
+ * The keys of the stops the GTFS has no more, none of their stop_ids being in it.
+ * @param {(string | number | string[])[][]} stops the table
+ * @param {Record<string, string>[]} rows of stops.txt
+ * @returns {string[]}
+ */
+export function retiredKeys(stops, rows) {
+  const inGtfs = new Set(rows.map((row) => row.stop_id));
+  return stops.filter(([, , , , ids]) => !ids.some((id) => inGtfs.has(id))).map(([key]) => key);
+}
+
 /**
  * The stop table: one entry per stop.
  *
@@ -199,12 +215,30 @@ export function buildStops(rows, stopName, scheduleOnly = new Set(), known = { s
     byOwnId.set(ownId(row.stop_id), [...(byOwnId.get(ownId(row.stop_id)) ?? []), row]);
   }
   const knownKeys = new Set(known.stops.map(([key]) => key));
+  const knownIds = new Set(known.stops.flatMap(([, , , , ids]) => ids.map(ownId)));
+  /**
+   * The row of a stop whose stop_id alone changed: its code, its name, its place, and
+   * no other row that could be it.
+   */
+  const renewed = ([key, name, lat, lon]) => {
+    const same = rows.filter(
+      (row) =>
+        row.stop_code === key &&
+        isStop(row) &&
+        !knownIds.has(ownId(row.stop_id)) &&
+        fold(stopName(row)) === fold(name) &&
+        distanceMeters({ lat, lon }, { lat: Number(row.stop_lat), lon: Number(row.stop_lon) }) <=
+          SAME_PLACE_METERS,
+    );
+    return same.length === 1 ? same : [];
+  };
   /** The stop_ids that need no entry of their own. */
   const placed = new Set();
   const stops = known.stops.map((old) => {
     const [key, , , , ids, query] = old;
     const code = key.split('-')[0];
-    const all = [...new Set(ids.map(ownId))].flatMap((id) => byOwnId.get(id) ?? []);
+    const byId = [...new Set(ids.map(ownId))].flatMap((id) => byOwnId.get(id) ?? []);
+    const all = byId.length > 0 ? byId : renewed(old);
     const stations = all.filter(isStation).map((row) => row.stop_id);
     const isPlatform = (row) => isStop(row) && stations.length > 0;
     // A platform given to another station leaves this one.
@@ -431,12 +465,19 @@ export function buildQuiet({ calendar, exceptions, trips, stopTimes, timeZone })
   return { until: bounds.at(-1), periods };
 }
 
-async function main() {
-  const { url, stopName } = NETWORK.gtfs;
+/** The archive: a file already downloaded (first argument), else the operator's. */
+async function readArchive(url) {
+  const file = process.argv[2];
+  if (file) return readFileSync(file);
   console.log(`Downloading ${url}…`);
   const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
   if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);
-  const entries = zipEntries(Buffer.from(await response.arrayBuffer()));
+  return Buffer.from(await response.arrayBuffer());
+}
+
+async function main() {
+  const { url, stopName } = NETWORK.gtfs;
+  const entries = zipEntries(await readArchive(url));
   const textOf = (name) => {
     const entry = entries.get(name);
     if (!entry) throw new Error(`${name} missing from the archive`);
@@ -459,6 +500,7 @@ async function main() {
   const known = existsSync(table) ? JSON.parse(readFileSync(table, 'utf8')) : undefined;
   const rows = read('stops.txt').filter(keepStop);
   const { stops, shared } = buildStops(rows, stopName, scheduleOnly, known);
+  const retired = retiredKeys(stops, rows);
   const routes = buildRoutes(read('routes.txt'));
 
   mkdirSync('gtfs', { recursive: true });
@@ -467,7 +509,7 @@ async function main() {
     table,
     `{"generated":"${generated}","source":${JSON.stringify(url)},"terms":${JSON.stringify(NETWORK.gtfs.termsUrl)},"stops":[\n` +
       stops.map((stop) => JSON.stringify(stop)).join(',\n') +
-      `\n]${Object.keys(shared).length > 0 ? `,"shared":${JSON.stringify(shared)}` : ''}}\n`,
+      `\n]${Object.keys(shared).length > 0 ? `,"shared":${JSON.stringify(shared)}` : ''},"retired":${JSON.stringify(retired)}}\n`,
   );
   writeFileSync(
     'gtfs/routes.json',
@@ -485,10 +527,8 @@ async function main() {
     'gtfs/quiet.json',
     `${JSON.stringify({ generated, source: url, terms: NETWORK.gtfs.termsUrl, ...quiet }, null, 1)}\n`,
   );
-  const inGtfs = new Set(rows.map((row) => row.stop_id));
-  const gone = stops.filter(([, , , , ids]) => !ids.some((id) => inGtfs.has(id)));
-  if (gone.length > 0) {
-    console.log(`Kept, though not in the GTFS any more: ${gone.map(([key]) => key).join(', ')}`);
+  if (retired.length > 0) {
+    console.log(`Kept, though not in the GTFS any more: ${retired.join(', ')}`);
   }
   console.log(
     `${stops.length} stops (${Object.keys(shared).length} codes shared by several stops, ${stops.filter((stop) => stop[6]).length} timetable only), ` +

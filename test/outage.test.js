@@ -24,7 +24,12 @@ import {
   recordReadSuccess,
   setOutageListener,
 } from '../src/devices/outage.js';
-import { NO_DATA_SUMMARY, NO_DEPARTURE_MINUTES } from '../src/devices/stop.js';
+import {
+  createStopBlueprint,
+  NO_DATA_SUMMARY,
+  NO_DEPARTURE_MINUTES,
+  REMOVED_STOP_SUMMARY,
+} from '../src/devices/stop.js';
 import { clearSceneMemory } from '../src/scenes/triggers.js';
 import { clearRealtimeCache, STALE_FEED_SECONDS } from '../src/api/realtime.js';
 import { GtfsRealtimeDecodeError } from '../src/api/gtfsRealtime.js';
@@ -82,6 +87,17 @@ beforeEach(() => {
 afterEach(() => {
   restoreFetch();
   setOutageListener(null);
+});
+
+test('the summary of a stop ETS removed says it, not "no data right now"', () => {
+  const summary = (id, language) =>
+    createStopBlueprint({ id, routes: [], name: null }).outageStates(createFakeGladys(), {
+      language,
+      max_departures: 1,
+    })[0].text;
+  assert.equal(summary('1212', 'fr'), REMOVED_STOP_SUMMARY.fr);
+  assert.equal(summary('1212', 'en'), REMOVED_STOP_SUMMARY.en);
+  assert.equal(summary('1321', 'fr'), NO_DATA_SUMMARY.fr);
 });
 
 // --- I1: an alerts feed that says nothing is not "Normal" ---------------------

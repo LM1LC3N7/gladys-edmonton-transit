@@ -112,7 +112,8 @@ cards.
   ("A0001", "S1001") and often with the code of an ETS stop.
   `NETWORK.gtfs.keepStop` keeps the stop_ids made of digits only (checked on
   the static GTFS of 2026-12-31: 5,391 codes in the table, those of the former
-  timetables kept). Stations (`Q…`, no code) and
+  timetables kept: `retired` lists the 9 ETS has no more, read but
+  never proposed). Stations (`Q…`, no code) and
   entrances (`E…`) are left out: an LRT platform is a stop of its own, one per
   direction ("Churchill Station": 18761, 18762). `gtfs/stops.json` holds
   `[code, name, lat, lon, ids, query]`, and a 7th element `1` on the 65 LRT

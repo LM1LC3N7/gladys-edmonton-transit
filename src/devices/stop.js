@@ -131,6 +131,12 @@ export const NO_DATA_SUMMARY = {
   fr: 'Pas de données pour l’instant : passages inconnus.',
 };
 
+/** The same for a stop the operator has removed. */
+export const REMOVED_STOP_SUMMARY = {
+  en: `Stop removed from the ${NETWORK.operator} timetable.`,
+  fr: `Arrêt retiré des horaires ${NETWORK.operator}.`,
+};
+
 const UNKNOWN_STOP_MESSAGE = (code) => ({
   en: `Stop ${code} is not in the ${NETWORK.operator} stop list: check the number on the sign, or update the integration.`,
   fr: `L’arrêt ${code} n’est pas dans la liste des arrêts ${NETWORK.operator} : vérifiez le numéro sur le panneau, ou mettez l’intégration à jour.`,
@@ -280,10 +286,11 @@ export function createStopBlueprint(stop) {
      */
     outageStates(gladys, config) {
       const ids = gladys.externalIds(DEVICE_TYPE, platformId);
+      const summary = stopByCode(stop.id)?.retired ? REMOVED_STOP_SUMMARY : NO_DATA_SUMMARY;
       const states = [
         {
           device_feature_external_id: ids.feature(SUMMARY_FEATURE),
-          text: NO_DATA_SUMMARY[config.language],
+          text: summary[config.language],
         },
       ];
       for (let rank = 1; rank <= config.max_departures; rank += 1) {

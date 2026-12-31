@@ -16,6 +16,7 @@ import {
 import {
   buildRoutes,
   buildStops,
+  retiredKeys,
   parseCsv,
   routeLabel as gtfsRouteLabel,
   zipEntries,
@@ -187,6 +188,55 @@ test('a new GTFS changes no key of the table and drops no stop', () => {
   assert.deepEqual(again(rows), second.stops);
   const later = again(parseCsv(`${header}\n8_merged_33,72000,East,45.2,-75.2,`));
   assert.deepEqual(later[2], ['200-8', 'East', 45.2, -75.2, ['8', '8_merged_33'], ['8_merged_33']]);
+});
+
+test('a stop that keeps its code, name and place under a new stop_id is the same stop', () => {
+  const table = {
+    stops: [
+      ['100', 'Main / First', 45.1, -75.1, ['7'], ['7']],
+      ['200', 'Second', 45.2, -75.1, ['8'], ['8']],
+    ],
+  };
+  const header = 'stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station\n';
+  const build = (lines) => {
+    const rows = parseCsv(header + lines);
+    const { stops, shared } = buildStops(rows, (row) => row.stop_name, new Set(), table);
+    return [
+      stops.map(([key, , , , ids, query]) => [key, ids, query]),
+      shared,
+      retiredKeys(stops, rows),
+    ];
+  };
+  const second = ['200', ['8'], ['8']];
+  assert.deepEqual(build('70,100,Main & First,45.1005,-75.1,,'), [
+    [['100', ['7', '70'], ['70']], second],
+    {},
+    ['200'],
+  ]);
+  const old = ['100', ['7'], ['7']];
+  for (const [label, line] of [
+    ['another name', '70,100,Elsewhere,45.1,-75.1,,'],
+    ['111 m away', '70,100,Main / First,45.101,-75.1,,'],
+    ['an entrance', '70,100,Main / First,45.1,-75.1,2,'],
+    ['another code', '70,101,Main / First,45.1,-75.1,,'],
+    ['two of them', '70,100,Main / First,45.1,-75.1,,\n71,100,Main / First,45.1,-75.1,,'],
+    ['the stop_id of another stop', '8,100,Main / First,45.1,-75.1,,'],
+  ]) {
+    const [entries, , retired] = build(line);
+    assert.deepEqual(entries[0], old, label);
+    assert.ok(retired.includes('100'), label);
+  }
+});
+
+test('a stop ETS removed is still known, and never proposed', () => {
+  const removed = stopByCode('1212');
+  assert.equal(removed.retired, true);
+  assert.equal(stopByCode('1321').retired, false);
+  // Without service for now, but in the GTFS: a stop like the others.
+  assert.equal(stopByCode('1551').retired, false);
+  assert.ok(!searchStops('1212').some((stop) => stop.code === '1212'));
+  assert.ok(!searchStops(removed.name, { limit: 99 }).some((stop) => stop.code === '1212'));
+  assert.ok(!stopsNear(removed, 100).some((stop) => stop.code === '1212'));
 });
 
 test('a platform added to a station of the table joins it, whatever its code', () => {

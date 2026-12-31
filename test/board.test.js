@@ -10,6 +10,7 @@ import {
   fetchBoard,
   FEW_DEPARTURES,
   ROUTES_MISSING,
+  STOP_REMOVED,
   TIMETABLE_MISSING,
   TIMETABLE_OUTDATED,
 } from '../src/api/board.js';
@@ -856,6 +857,24 @@ test('the timetable down: the tracked buses and a note, never "no departure"', a
     fetchBoard(config, { id: '5104', routes: [] }, { now: NOW_MS, mono: 1_000_000 }),
     unknown(TIMETABLE_MISSING),
   );
+});
+
+test('a stop removed from the timetable says so, an outage of it does not', async () => {
+  const gone = { status: 404, body: 'stop_found=false' };
+  const removed = { stop: '1212' };
+  await assert.rejects(boardAt([], gone, removed), unknown(STOP_REMOVED));
+  await assert.rejects(
+    boardAt([], gone, { ...removed, source: 'schedule' }),
+    unknown(STOP_REMOVED),
+  );
+  const board = await boardAt([trip('A', [call(5, { stopId: '1212' })])], gone, removed);
+  assert.deepEqual([lines(board), board.incomplete], [['A 5'], STOP_REMOVED.partial]);
+  forget();
+  await assert.rejects(boardAt([], down, removed), unknown(TIMETABLE_MISSING));
+  // Still in the GTFS: Transitous does not know it for now.
+  forget();
+  await assert.rejects(boardAt([], gone), unknown(TIMETABLE_MISSING));
+  await assert.rejects(boardAt([], gone, { source: 'schedule' }), { name: 'TransitousError' });
 });
 
 test('nothing at the stop, the timetable known elsewhere: that is "no departure"', async () => {

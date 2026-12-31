@@ -2230,5 +2230,113 @@
     "file": "src/scenes/triggers.js",
     "from": "timetableOnly ? ['LEGACY', 'ALL'] : ['ALL']",
     "to": "['LEGACY', 'ALL']"
+  },
+  {
+    "name": "a stop under a new stop_id is lost",
+    "file": "scripts/update-stops.mjs",
+    "from": "byId.length > 0 ? byId : renewed(old)",
+    "to": "byId"
+  },
+  {
+    "name": "a new stop_id wins over the known one",
+    "file": "scripts/update-stops.mjs",
+    "from": "byId.length > 0 ? byId : renewed(old)",
+    "to": "[...byId, ...renewed(old)].slice(-1)"
+  },
+  {
+    "name": "renewed whatever the code",
+    "file": "scripts/update-stops.mjs",
+    "from": "        row.stop_code === key &&\n        isStop(row) &&\n",
+    "to": "        isStop(row) &&\n"
+  },
+  {
+    "name": "renewed by an entrance",
+    "file": "scripts/update-stops.mjs",
+    "from": "        row.stop_code === key &&\n        isStop(row) &&\n",
+    "to": "        row.stop_code === key &&\n"
+  },
+  {
+    "name": "renewed by the stop_id of another stop",
+    "file": "scripts/update-stops.mjs",
+    "from": "        !knownIds.has(ownId(row.stop_id)) &&\n",
+    "to": ""
+  },
+  {
+    "name": "renewed whatever the name",
+    "file": "scripts/update-stops.mjs",
+    "from": "        fold(stopName(row)) === fold(name) &&\n",
+    "to": ""
+  },
+  {
+    "name": "renewed whatever the distance",
+    "file": "scripts/update-stops.mjs",
+    "from": "const SAME_PLACE_METERS = 100;",
+    "to": "const SAME_PLACE_METERS = 1e9;"
+  },
+  {
+    "name": "renewed by one of two rows",
+    "file": "scripts/update-stops.mjs",
+    "from": "same.length === 1 ? same : []",
+    "to": "same.slice(0, 1)"
+  },
+  {
+    "name": "no stop is retired",
+    "file": "scripts/update-stops.mjs",
+    "from": "!ids.some((id) => inGtfs.has(id))",
+    "to": "false"
+  },
+  {
+    "name": "the retired stops are not read",
+    "file": "src/api/stops.js",
+    "from": "retired: retired.has(code)",
+    "to": "retired: false"
+  },
+  {
+    "name": "a retired stop near the house",
+    "file": "src/api/stops.js",
+    "from": "        !stop.retired &&\n",
+    "to": ""
+  },
+  {
+    "name": "a retired stop found by its code",
+    "file": "src/api/stops.js",
+    "from": "known?.retired ? null : known",
+    "to": "known"
+  },
+  {
+    "name": "a retired stop found by its name",
+    "file": "src/api/stops.js",
+    "from": "stop === exact || stop.retired",
+    "to": "stop === exact"
+  },
+  {
+    "name": "an outage says the stop is removed",
+    "file": "src/api/board.js",
+    "from": "timetable.error?.status === 404 &&",
+    "to": "timetable.error &&"
+  },
+  {
+    "name": "a 404 says the stop is removed",
+    "file": "src/api/board.js",
+    "from": " && Boolean(stopByCode(stop.id)?.retired)",
+    "to": ""
+  },
+  {
+    "name": "a removed stop on the timetable alone",
+    "file": "src/api/board.js",
+    "from": "timetable.error && !removed) throw",
+    "to": "timetable.error) throw"
+  },
+  {
+    "name": "a removed stop is an outage",
+    "file": "src/api/board.js",
+    "from": "  if (removed) missing = STOP_REMOVED;\n  else if",
+    "to": "  if"
+  },
+  {
+    "name": "the summary of a removed stop",
+    "file": "src/devices/stop.js",
+    "from": "stopByCode(stop.id)?.retired ? REMOVED_STOP_SUMMARY : NO_DATA_SUMMARY",
+    "to": "NO_DATA_SUMMARY"
   }
 ]

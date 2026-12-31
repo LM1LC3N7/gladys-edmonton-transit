@@ -10,6 +10,12 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- 9 stops ETS removed from its timetable (1212, 1404, 1405, 3132, 4569, 11316, 22665, 22994 and 23556) are no longer proposed by "Find a stop" nor near your home. A device on one of them stays,
+  and says that ETS removed the stop, instead of "The timetable service (Transitous) is not
+  answering".
+
 ## [0.1.6] - 2026-12-31
 
 ### Security

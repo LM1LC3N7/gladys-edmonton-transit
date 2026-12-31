@@ -7,6 +7,8 @@
 
 Next patch: a feed refused with another 4xx than 401 or 403 (except 404, 408, 410), or by a redirect to another host, must count as refused (src/api/realtime.js:140, see gladys-rome-transit); since 2026-12-31 08:22 UTC the feed holds copies without a vehicle at the scheduled time shown as tracked live (903 of 87,822), not covered by CLAUDE.md:132 and TODO.md:10; labels of the routes 460, 071, CapRep and F1 lost from the table; the manifest says tracked live for the old trigger, which starts at the scheduled time for the LRT
 
+Next patch: minors 2 to 4 of _lots/hors-lot/review-tables2-r1.md (src/status.js:136, src/devices/stop.js:289, update-stops when a number is given to another stop)
+
 ## Real time completed with the timetable (2026-12-31)
 
 - **Neither `skipsStops` nor `listsEveryStop`**: 19 reads (2026-12-30 23:20 to 12-31 07:52
